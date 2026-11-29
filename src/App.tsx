@@ -1,0 +1,1080 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type {
+  Bounds,
+  ElementType,
+  HandleId,
+  Point,
+  SceneElement,
+  StyleProps,
+  Tool,
+  Viewport,
+} from "./types";
+import { DEFAULT_STYLE, LINE_HEIGHT } from "./types";
+import {
+  HANDLE_CURSORS,
+  boundsContain,
+  fontString,
+  getCommonBounds,
+  getElementAt,
+  getElementBounds,
+  getHandleAt,
+  hitTest,
+  isLinear,
+  measureText,
+  randomId,
+  randomSeed,
+  resizeElements,
+  sceneToScreen,
+  screenToScene,
+  snapAngle,
+  syncLinearSize,
+  translateElement,
+} from "./geometry";
+import { exportToPngBlob, renderScene } from "./renderer";
+import { Icons } from "./icons";
+import { PropertiesPanel } from "./PropertiesPanel";
+import { HelpDialog } from "./HelpDialog";
+
+const STORAGE_KEY = "sketchboard:scene:v1";
+const PREFS_KEY = "sketchboard:prefs:v1";
+const FILE_TYPE = "sketchboard";
+const CLIPBOARD_TYPE = "sketchboard/clipboard";
+import { REPO_URL } from "./config";
+
+const TOOLS: { id: Tool; label: string; key: string; num?: string }[] = [
+  { id: "hand", label: "Hand (pan)", key: "H" },
+  { id: "select", label: "Selection", key: "V", num: "1" },
+  { id: "rectangle", label: "Rectangle", key: "R", num: "2" },
+  { id: "diamond", label: "Diamond", key: "D", num: "3" },
+  { id: "ellipse", label: "Ellipse", key: "O", num: "4" },
+  { id: "arrow", label: "Arrow", key: "A", num: "5" },
+  { id: "line", label: "Line", key: "L", num: "6" },
+  { id: "freedraw", label: "Draw", key: "P", num: "7" },
+  { id: "text", label: "Text", key: "T", num: "8" },
+  { id: "eraser", label: "Eraser", key: "E", num: "0" },
+];
+
+const TOOL_HINTS: Partial<Record<Tool, string>> = {
+  rectangle: "Click and drag to draw · hold Shift for a square",
+  diamond: "Click and drag to draw · hold Shift to keep proportions",
+  ellipse: "Click and drag to draw · hold Shift for a circle",
+  arrow: "Click and drag · hold Shift to snap angles",
+  line: "Click and drag · hold Shift to snap angles",
+  freedraw: "Click and drag to sketch freely",
+  text: "Click anywhere to add text",
+  eraser: "Drag across elements to erase them",
+  hand: "Drag to move around the canvas",
+};
+
+type Interaction =
+  | { kind: "none" }
+  | { kind: "pan"; sx: number; sy: number; scrollX: number; scrollY: number }
+  | { kind: "create"; id: string; origin: Point }
+  | { kind: "move"; origin: Point; originals: SceneElement[] }
+  | { kind: "resize"; handle: HandleId; bounds: Bounds; originals: SceneElement[] }
+  | { kind: "marquee"; origin: Point; base: Set<string> }
+  | { kind: "erase"; last: Point };
+
+interface Prefs {
+  theme: "light" | "dark";
+  showGrid: boolean;
+  style: StyleProps;
+}
+
+const loadScene = (): SceneElement[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const loadPrefs = (): Prefs => {
+  const fallback: Prefs = {
+    theme: window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+    showGrid: false,
+    style: DEFAULT_STYLE,
+  };
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const isValidElement = (e: unknown): e is SceneElement =>
+  !!e && typeof e === "object" && typeof (e as SceneElement).id === "string" &&
+  typeof (e as SceneElement).type === "string" && typeof (e as SceneElement).x === "number";
+
+const download = (blob: Blob, name: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const cloneElements = (els: SceneElement[], dx: number, dy: number) =>
+  els.map((e) => ({
+    ...e,
+    id: randomId(),
+    seed: randomSeed(),
+    x: e.x + dx,
+    y: e.y + dy,
+    version: 1,
+    points: e.points?.map((p) => [...p] as Point),
+  }));
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [initialPrefs] = useState(loadPrefs);
+  const [elements, setElementsState] = useState<SceneElement[]>(loadScene);
+  const [selectedIds, setSelectedState] = useState<Set<string>>(() => new Set());
+  const [tool, setTool] = useState<Tool>("select");
+  const [toolLocked, setToolLocked] = useState(false);
+  const [style, setStyle] = useState<StyleProps>(initialPrefs.style);
+  const [viewport, setViewport] = useState<Viewport>({ scrollX: 0, scrollY: 0, zoom: 1 });
+  const [theme, setTheme] = useState<Prefs["theme"]>(initialPrefs.theme);
+  const [showGrid, setShowGrid] = useState(initialPrefs.showGrid);
+  const [marquee, setMarquee] = useState<Bounds | null>(null);
+  const [erasingIds, setErasingIds] = useState<Set<string>>(() => new Set());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
+  const [cursor, setCursor] = useState("default");
+  const [isInteracting, setIsInteracting] = useState(false);
+  const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
+  const [toast, setToast] = useState<string | null>(null);
+
+  const elementsRef = useRef(elements);
+  const selectedRef = useRef(selectedIds);
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  const interaction = useRef<Interaction>({ kind: "none" });
+  const snapshot = useRef<SceneElement[] | null>(null);
+  const past = useRef<SceneElement[][]>([]);
+  const future = useRef<SceneElement[][]>([]);
+  const spaceDown = useRef(false);
+  const lastPointer = useRef<Point>([window.innerWidth / 2, window.innerHeight / 2]);
+  const clipboard = useRef<SceneElement[]>([]);
+
+  // ---------- state helpers ----------
+
+  const setElements = useCallback((next: SceneElement[]) => {
+    elementsRef.current = next;
+    setElementsState(next);
+  }, []);
+
+  const setSelected = useCallback((next: Set<string>) => {
+    selectedRef.current = next;
+    setSelectedState(next);
+  }, []);
+
+  const syncHistoryState = () =>
+    setHistoryState({ canUndo: past.current.length > 0, canRedo: future.current.length > 0 });
+
+  const pushHistory = useCallback((prev: SceneElement[]) => {
+    past.current.push(prev);
+    if (past.current.length > 200) past.current.shift();
+    future.current = [];
+    syncHistoryState();
+  }, []);
+
+  /** Replace the scene and record an undo step. */
+  const commit = useCallback(
+    (next: SceneElement[]) => {
+      pushHistory(elementsRef.current);
+      setElements(next);
+    },
+    [pushHistory, setElements],
+  );
+
+  const undo = () => {
+    const prev = past.current.pop();
+    if (!prev) return;
+    future.current.push(elementsRef.current);
+    setElements(prev);
+    const ids = new Set(prev.map((e) => e.id));
+    setSelected(new Set([...selectedRef.current].filter((id) => ids.has(id))));
+    syncHistoryState();
+  };
+
+  const redo = () => {
+    const next = future.current.pop();
+    if (!next) return;
+    past.current.push(elementsRef.current);
+    setElements(next);
+    syncHistoryState();
+  };
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 2000);
+  };
+
+  // ---------- persistence ----------
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(elements));
+      } catch {
+        /* storage may be full or blocked */
+      }
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [elements]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, style }));
+    } catch {
+      /* ignore */
+    }
+  }, [theme, showGrid, style]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  // ---------- canvas sizing & rendering ----------
+
+  useEffect(() => {
+    const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const [fontsReady, setFontsReady] = useState(0);
+  useEffect(() => {
+    document.fonts?.ready.then(() => {
+      // re-measure text once the hand-drawn font is available
+      const els = elementsRef.current;
+      if (els.some((e) => e.type === "text")) {
+        setElements(
+          els.map((e) =>
+            e.type === "text" ? { ...e, ...measureText(e.text ?? "", e.fontSize), version: e.version + 1 } : e,
+          ),
+        );
+      }
+      setFontsReady((n) => n + 1);
+    });
+  }, [setElements]);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(size.w * dpr);
+    canvas.height = Math.floor(size.h * dpr);
+    canvas.style.width = `${size.w}px`;
+    canvas.style.height = `${size.h}px`;
+  }, [size]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const frame = requestAnimationFrame(() =>
+      renderScene(canvas, {
+        elements,
+        selectedIds,
+        viewport,
+        marquee,
+        editingId,
+        erasingIds,
+        showGrid,
+        hideHandles: isInteracting && interaction.current.kind === "create",
+      }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [elements, selectedIds, viewport, marquee, editingId, erasingIds, showGrid, size, fontsReady, isInteracting]);
+
+  // ---------- viewport ----------
+
+  const zoomAt = useCallback((screen: Point, nextZoom: number) => {
+    const vp = viewportRef.current;
+    const zoom = Math.min(10, Math.max(0.1, nextZoom));
+    const [sx, sy] = screenToScene(screen[0], screen[1], vp);
+    setViewport({ zoom, scrollX: screen[0] / zoom - sx, scrollY: screen[1] / zoom - sy });
+  }, []);
+
+  const zoomToFit = () => {
+    const b = getCommonBounds(elementsRef.current);
+    if (!b) {
+      setViewport({ scrollX: 0, scrollY: 0, zoom: 1 });
+      return;
+    }
+    const pad = 80;
+    const zoom = Math.min(
+      2,
+      Math.max(0.1, Math.min((size.w - pad * 2) / (b.x2 - b.x1 || 1), (size.h - pad * 2) / (b.y2 - b.y1 || 1))),
+    );
+    setViewport({
+      zoom,
+      scrollX: size.w / 2 / zoom - (b.x1 + b.x2) / 2,
+      scrollY: size.h / 2 / zoom - (b.y1 + b.y2) / 2,
+    });
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const vp = viewportRef.current;
+      if (e.ctrlKey || e.metaKey) {
+        zoomAt([e.clientX, e.clientY], vp.zoom * Math.exp(-e.deltaY * 0.01));
+      } else {
+        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+        const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+        setViewport({ ...vp, scrollX: vp.scrollX - dx / vp.zoom, scrollY: vp.scrollY - dy / vp.zoom });
+      }
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, [zoomAt]);
+
+  // ---------- element creation ----------
+
+  const newElement = (type: ElementType, x: number, y: number): SceneElement => ({
+    ...style,
+    id: randomId(),
+    type,
+    x,
+    y,
+    width: 0,
+    height: 0,
+    seed: randomSeed(),
+    version: 1,
+    ...(type === "line" || type === "arrow"
+      ? { points: [[0, 0], [0, 0]] as Point[] }
+      : type === "freedraw"
+        ? { points: [[0, 0]] as Point[] }
+        : {}),
+    ...(type === "text" ? { text: "", backgroundColor: "transparent" } : {}),
+  });
+
+  const startTextEditing = (el: SceneElement, isNew: boolean) => {
+    snapshot.current = elementsRef.current;
+    if (isNew) setElements([...elementsRef.current, el]);
+    setSelected(new Set([el.id]));
+    setEditingId(el.id);
+  };
+
+  const finishTextEditing = () => {
+    const id = editingId;
+    if (!id) return;
+    setEditingId(null);
+    const before = snapshot.current;
+    snapshot.current = null;
+    const el = elementsRef.current.find((e) => e.id === id);
+    if (!el) return;
+    if (!el.text?.trim()) {
+      setElements(elementsRef.current.filter((e) => e.id !== id));
+      setSelected(new Set());
+      // only record if the element existed before editing started
+      if (before && before.some((e) => e.id === id)) pushHistory(before);
+      if (!toolLocked) setTool("select");
+      return;
+    }
+    if (before && before !== elementsRef.current) pushHistory(before);
+    if (!toolLocked) setTool("select");
+  };
+
+  useEffect(() => {
+    if (editingId) {
+      const ta = textareaRef.current;
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    }
+  }, [editingId]);
+
+  // ---------- pointer handling ----------
+
+  const scenePoint = (e: { clientX: number; clientY: number }) =>
+    screenToScene(e.clientX, e.clientY, viewportRef.current);
+
+  const tolerance = () => 8 / viewportRef.current.zoom;
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (editingId) {
+      textareaRef.current?.blur();
+      return;
+    }
+    setMenuOpen(false);
+    if (e.button === 2) return;
+    (e.target as HTMLCanvasElement).setPointerCapture(e.pointerId);
+    const p = scenePoint(e);
+    const els = elementsRef.current;
+    snapshot.current = els;
+    setIsInteracting(true);
+
+    if (e.button === 1 || tool === "hand" || spaceDown.current) {
+      const vp = viewportRef.current;
+      interaction.current = { kind: "pan", sx: e.clientX, sy: e.clientY, scrollX: vp.scrollX, scrollY: vp.scrollY };
+      setCursor("grabbing");
+      return;
+    }
+
+    switch (tool) {
+      case "select": {
+        const selected = els.filter((el) => selectedRef.current.has(el.id));
+        const bounds = getCommonBounds(selected);
+        if (bounds) {
+          const handle = getHandleAt(bounds, p, viewportRef.current.zoom);
+          if (handle) {
+            interaction.current = { kind: "resize", handle, bounds, originals: selected };
+            return;
+          }
+        }
+        const hit = getElementAt(els, p, tolerance());
+        let sel = selectedRef.current;
+        if (hit) {
+          if (e.shiftKey) {
+            sel = new Set(sel);
+            if (sel.has(hit.id)) sel.delete(hit.id);
+            else sel.add(hit.id);
+          } else if (!sel.has(hit.id)) {
+            sel = new Set([hit.id]);
+          }
+          setSelected(sel);
+          if (sel.has(hit.id)) {
+            let originals = els.filter((el) => sel.has(el.id));
+            if (e.altKey) {
+              // Alt+drag duplicates the selection
+              const copies = cloneElements(originals, 0, 0);
+              setElements([...els, ...copies]);
+              originals = copies;
+              setSelected(new Set(copies.map((c) => c.id)));
+            }
+            interaction.current = { kind: "move", origin: p, originals };
+          } else {
+            interaction.current = { kind: "none" };
+          }
+          return;
+        }
+        // clicking inside the bounding box of a multi-selection drags it
+        if (bounds && !e.shiftKey && selected.length > 1 && boundsContain(bounds, { x1: p[0], y1: p[1], x2: p[0], y2: p[1] })) {
+          interaction.current = { kind: "move", origin: p, originals: selected };
+          return;
+        }
+        const base = e.shiftKey ? new Set(sel) : new Set<string>();
+        setSelected(base);
+        interaction.current = { kind: "marquee", origin: p, base };
+        return;
+      }
+      case "eraser": {
+        interaction.current = { kind: "erase", last: p };
+        eraseAlong(p, p);
+        return;
+      }
+      case "text": {
+        const el = newElement("text", p[0], p[1] - (style.fontSize * LINE_HEIGHT) / 2);
+        Object.assign(el, measureText("", el.fontSize));
+        interaction.current = { kind: "none" };
+        // keep the canvas from taking focus away from the new textarea
+        e.preventDefault();
+        startTextEditing(el, true);
+        return;
+      }
+      default: {
+        const el = newElement(tool, p[0], p[1]);
+        setElements([...els, el]);
+        setSelected(new Set());
+        interaction.current = { kind: "create", id: el.id, origin: p };
+      }
+    }
+  };
+
+  const eraseAlong = (a: Point, b: Point) => {
+    const tol = tolerance();
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (tol / 2)));
+    let changed = false;
+    const next = new Set(erasingIdsRef.current);
+    for (const el of elementsRef.current) {
+      if (next.has(el.id)) continue;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const pt: Point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        if (hitTest(el, pt, tol)) {
+          next.add(el.id);
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) {
+      erasingIdsRef.current = next;
+      setErasingIds(next);
+    }
+  };
+  const erasingIdsRef = useRef<Set<string>>(new Set());
+
+  const updateHoverCursor = (p: Point) => {
+    if (spaceDown.current || tool === "hand") return setCursor("grab");
+    if (tool === "text") return setCursor("text");
+    if (tool !== "select") return setCursor("crosshair");
+    const els = elementsRef.current;
+    const selected = els.filter((el) => selectedRef.current.has(el.id));
+    const bounds = getCommonBounds(selected);
+    if (bounds) {
+      const handle = getHandleAt(bounds, p, viewportRef.current.zoom);
+      if (handle) return setCursor(HANDLE_CURSORS[handle]);
+    }
+    setCursor(getElementAt(els, p, tolerance()) ? "move" : "default");
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    lastPointer.current = [e.clientX, e.clientY];
+    const p = scenePoint(e);
+    const it = interaction.current;
+    const els = elementsRef.current;
+
+    switch (it.kind) {
+      case "none":
+        updateHoverCursor(p);
+        return;
+      case "pan": {
+        const vp = viewportRef.current;
+        setViewport({
+          ...vp,
+          scrollX: it.scrollX + (e.clientX - it.sx) / vp.zoom,
+          scrollY: it.scrollY + (e.clientY - it.sy) / vp.zoom,
+        });
+        return;
+      }
+      case "create": {
+        const [ox, oy] = it.origin;
+        setElements(
+          els.map((el) => {
+            if (el.id !== it.id) return el;
+            let dx = p[0] - ox;
+            let dy = p[1] - oy;
+            if (el.type === "freedraw") {
+              const pts = el.points ?? [];
+              const last = pts[pts.length - 1];
+              if (last && Math.hypot(dx - last[0], dy - last[1]) < 1 / viewportRef.current.zoom) return el;
+              return syncLinearSize({ ...el, points: [...pts, [dx, dy]], version: el.version + 1 });
+            }
+            if (el.type === "line" || el.type === "arrow") {
+              if (e.shiftKey) [dx, dy] = snapAngle(dx, dy);
+              return syncLinearSize({ ...el, points: [[0, 0], [dx, dy]], version: el.version + 1 });
+            }
+            if (e.shiftKey) {
+              const s = Math.max(Math.abs(dx), Math.abs(dy));
+              dx = Math.sign(dx || 1) * s;
+              dy = Math.sign(dy || 1) * s;
+            }
+            return {
+              ...el,
+              x: Math.min(ox, ox + dx),
+              y: Math.min(oy, oy + dy),
+              width: Math.abs(dx),
+              height: Math.abs(dy),
+              version: el.version + 1,
+            };
+          }),
+        );
+        return;
+      }
+      case "move": {
+        const dx = p[0] - it.origin[0];
+        const dy = p[1] - it.origin[1];
+        const moved = new Map(it.originals.map((o) => [o.id, translateElement(o, dx, dy)]));
+        setElements(els.map((el) => moved.get(el.id) ?? el));
+        return;
+      }
+      case "resize": {
+        const resized = new Map(
+          resizeElements(it.originals, it.bounds, it.handle, p, e.shiftKey).map((r) => [r.id, r]),
+        );
+        setElements(els.map((el) => resized.get(el.id) ?? el));
+        return;
+      }
+      case "marquee": {
+        const m: Bounds = {
+          x1: Math.min(it.origin[0], p[0]),
+          y1: Math.min(it.origin[1], p[1]),
+          x2: Math.max(it.origin[0], p[0]),
+          y2: Math.max(it.origin[1], p[1]),
+        };
+        setMarquee(m);
+        const next = new Set(it.base);
+        for (const el of els) if (boundsContain(m, getElementBounds(el))) next.add(el.id);
+        setSelected(next);
+        return;
+      }
+      case "erase": {
+        eraseAlong(it.last, p);
+        it.last = p;
+        return;
+      }
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const it = interaction.current;
+    interaction.current = { kind: "none" };
+    setIsInteracting(false);
+    const before = snapshot.current;
+    snapshot.current = null;
+    const els = elementsRef.current;
+
+    switch (it.kind) {
+      case "pan":
+        updateHoverCursor(scenePoint(e));
+        break;
+      case "create": {
+        const el = els.find((x) => x.id === it.id);
+        if (!el) break;
+        const tiny =
+          el.type === "freedraw"
+            ? false
+            : isLinear(el)
+              ? Math.hypot(el.width, el.height) < 3
+              : el.width < 3 && el.height < 3;
+        if (tiny) {
+          setElements(els.filter((x) => x.id !== it.id));
+          break;
+        }
+        if (before) pushHistory(before);
+        if (el.type !== "freedraw") {
+          setSelected(new Set([el.id]));
+          if (!toolLocked) setTool("select");
+        }
+        break;
+      }
+      case "erase": {
+        const ids = erasingIdsRef.current;
+        if (ids.size) {
+          commit(els.filter((el) => !ids.has(el.id)));
+          setSelected(new Set([...selectedRef.current].filter((id) => !ids.has(id))));
+        }
+        erasingIdsRef.current = new Set();
+        setErasingIds(new Set());
+        break;
+      }
+      case "marquee":
+        setMarquee(null);
+        break;
+      case "move":
+      case "resize":
+        if (before && before !== els) pushHistory(before);
+        break;
+    }
+  };
+
+  const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (tool !== "select" && tool !== "text") return;
+    const p = scenePoint(e);
+    const hit = getElementAt(elementsRef.current, p, tolerance());
+    if (hit?.type === "text") {
+      startTextEditing(hit, false);
+    } else if (!hit) {
+      const el = newElement("text", p[0], p[1] - (style.fontSize * LINE_HEIGHT) / 2);
+      Object.assign(el, measureText("", el.fontSize));
+      startTextEditing(el, true);
+    }
+  };
+
+  // ---------- actions ----------
+
+  const selectedElements = elements.filter((el) => selectedIds.has(el.id));
+
+  const deleteSelected = () => {
+    if (!selectedRef.current.size) return;
+    commit(elementsRef.current.filter((el) => !selectedRef.current.has(el.id)));
+    setSelected(new Set());
+  };
+
+  const duplicateSelected = () => {
+    const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
+    if (!sel.length) return;
+    const copies = cloneElements(sel, 16, 16);
+    commit([...elementsRef.current, ...copies]);
+    setSelected(new Set(copies.map((c) => c.id)));
+  };
+
+  const copySelected = async (cut = false) => {
+    const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
+    if (!sel.length) return;
+    clipboard.current = sel;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify({ type: CLIPBOARD_TYPE, elements: sel }));
+    } catch {
+      /* clipboard permissions may be denied; internal clipboard still works */
+    }
+    if (cut) deleteSelected();
+  };
+
+  const pasteElements = (source: SceneElement[]) => {
+    const b = getCommonBounds(source);
+    if (!b) return;
+    const [cx, cy] = screenToScene(lastPointer.current[0], lastPointer.current[1], viewportRef.current);
+    const copies = cloneElements(source, cx - (b.x1 + b.x2) / 2, cy - (b.y1 + b.y2) / 2);
+    commit([...elementsRef.current, ...copies]);
+    setSelected(new Set(copies.map((c) => c.id)));
+    setTool("select");
+  };
+
+  const pasteText = (text: string) => {
+    const [x, y] = screenToScene(lastPointer.current[0], lastPointer.current[1], viewportRef.current);
+    const el = { ...newElement("text", x, y), text, ...measureText(text, style.fontSize) };
+    commit([...elementsRef.current, el]);
+    setSelected(new Set([el.id]));
+  };
+
+  const reorder = (mode: "front" | "forward" | "backward" | "back") => {
+    const els = [...elementsRef.current];
+    const sel = selectedRef.current;
+    if (!sel.size) return;
+    let next: SceneElement[];
+    if (mode === "front") next = [...els.filter((e) => !sel.has(e.id)), ...els.filter((e) => sel.has(e.id))];
+    else if (mode === "back") next = [...els.filter((e) => sel.has(e.id)), ...els.filter((e) => !sel.has(e.id))];
+    else {
+      next = els;
+      if (mode === "forward") {
+        for (let i = next.length - 2; i >= 0; i--) {
+          if (sel.has(next[i].id) && !sel.has(next[i + 1].id)) [next[i], next[i + 1]] = [next[i + 1], next[i]];
+        }
+      } else {
+        for (let i = 1; i < next.length; i++) {
+          if (sel.has(next[i].id) && !sel.has(next[i - 1].id)) [next[i], next[i - 1]] = [next[i - 1], next[i]];
+        }
+      }
+    }
+    commit(next);
+  };
+
+  const changeStyle = (patch: Partial<StyleProps>) => {
+    setStyle((s) => ({ ...s, ...patch }));
+    const sel = selectedRef.current;
+    if (!sel.size) return;
+    commit(
+      elementsRef.current.map((el) => {
+        if (!sel.has(el.id)) return el;
+        const next = { ...el, ...patch, version: el.version + 1 };
+        if (el.type === "text") {
+          next.backgroundColor = "transparent";
+          if (patch.fontSize) Object.assign(next, measureText(el.text ?? "", patch.fontSize));
+        }
+        return next;
+      }),
+    );
+  };
+
+  const nudge = (dx: number, dy: number) => {
+    const sel = selectedRef.current;
+    if (!sel.size) return;
+    commit(elementsRef.current.map((el) => (sel.has(el.id) ? translateElement(el, dx, dy) : el)));
+  };
+
+  const clearCanvas = () => {
+    if (!elementsRef.current.length) return;
+    if (!window.confirm("Clear the whole canvas? You can undo this.")) return;
+    commit([]);
+    setSelected(new Set());
+    setMenuOpen(false);
+  };
+
+  const saveToFile = () => {
+    const data = { type: FILE_TYPE, version: 1, source: window.location.origin, elements: elementsRef.current };
+    download(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), "drawing.sketchboard.json");
+    setMenuOpen(false);
+  };
+
+  const openFile = async (file: File) => {
+    try {
+      const data = JSON.parse(await file.text());
+      const els = Array.isArray(data) ? data : data?.elements;
+      if (!Array.isArray(els) || !els.every(isValidElement)) throw new Error("bad file");
+      commit(els);
+      setSelected(new Set());
+      setTimeout(zoomToFit);
+      showToast(`Loaded ${els.length} element${els.length === 1 ? "" : "s"}`);
+    } catch {
+      showToast("Couldn't open that file");
+    }
+  };
+
+  const exportPng = async () => {
+    setMenuOpen(false);
+    const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
+    const blob = await exportToPngBlob(sel.length ? sel : elementsRef.current);
+    if (!blob) return showToast("Nothing to export yet");
+    download(blob, "drawing.png");
+  };
+
+  const selectTool = (t: Tool) => {
+    setTool(t);
+    if (t !== "select") setSelected(new Set());
+    setCursor(t === "hand" ? "grab" : t === "text" ? "text" : t === "select" ? "default" : "crosshair");
+  };
+
+  // ---------- keyboard & clipboard ----------
+
+  const latest = useRef({ undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt });
+  latest.current = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt };
+
+  useEffect(() => {
+    const isTyping = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTyping(e.target)) return;
+      const a = latest.current;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (key === " " && !spaceDown.current) {
+        spaceDown.current = true;
+        setCursor("grab");
+        e.preventDefault();
+        return;
+      }
+      if (mod) {
+        if (key === "z") { e.preventDefault(); if (e.shiftKey) a.redo(); else a.undo(); }
+        else if (key === "y") { e.preventDefault(); a.redo(); }
+        else if (key === "d") { e.preventDefault(); a.duplicateSelected(); }
+        else if (key === "a") { e.preventDefault(); setSelected(new Set(elementsRef.current.map((el) => el.id))); setTool("select"); }
+        else if (key === "c") a.copySelected();
+        else if (key === "x") a.copySelected(true);
+        else if (key === "=" || key === "+") { e.preventDefault(); a.zoomAt([window.innerWidth / 2, window.innerHeight / 2], viewportRef.current.zoom * 1.2); }
+        else if (key === "-") { e.preventDefault(); a.zoomAt([window.innerWidth / 2, window.innerHeight / 2], viewportRef.current.zoom / 1.2); }
+        else if (key === "0") { e.preventDefault(); a.zoomAt([window.innerWidth / 2, window.innerHeight / 2], 1); }
+        else if (e.code === "BracketRight") { e.preventDefault(); a.reorder(e.shiftKey ? "front" : "forward"); }
+        else if (e.code === "BracketLeft") { e.preventDefault(); a.reorder(e.shiftKey ? "back" : "backward"); }
+        return;
+      }
+      if (e.altKey) return;
+      if (key === "delete" || key === "backspace") { e.preventDefault(); a.deleteSelected(); return; }
+      if (key === "escape") { setSelected(new Set()); setMenuOpen(false); setHelpOpen(false); a.selectTool("select"); return; }
+      if (key === "?" ) { setHelpOpen((v) => !v); return; }
+      if (e.shiftKey && key === "!") { a.zoomToFit(); return; }
+      const step = e.shiftKey ? 10 : 1;
+      if (key === "arrowleft") { e.preventDefault(); a.nudge(-step, 0); return; }
+      if (key === "arrowright") { e.preventDefault(); a.nudge(step, 0); return; }
+      if (key === "arrowup") { e.preventDefault(); a.nudge(0, -step); return; }
+      if (key === "arrowdown") { e.preventDefault(); a.nudge(0, step); return; }
+      if (key === "q") { setToolLocked((v) => !v); return; }
+      const t = TOOLS.find((x) => x.key.toLowerCase() === key || x.num === key);
+      if (t) a.selectTool(t.id);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === " ") {
+        spaceDown.current = false;
+        setCursor("default");
+      }
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTyping(e.target)) return;
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      e.preventDefault();
+      try {
+        const data = JSON.parse(text);
+        if (data?.type === CLIPBOARD_TYPE && Array.isArray(data.elements) && data.elements.every(isValidElement)) {
+          latest.current.pasteElements(data.elements);
+          return;
+        }
+      } catch {
+        /* not our JSON */
+      }
+      if (text.trim()) latest.current.pasteText(text);
+      else if (clipboard.current.length) latest.current.pasteElements(clipboard.current);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [setSelected]);
+
+  // ---------- render ----------
+
+  const editingEl = editingId ? elements.find((e) => e.id === editingId) : null;
+  const showPanel = selectedElements.length > 0 || !["select", "hand", "eraser"].includes(tool);
+  const panelTypes: ElementType[] = selectedElements.length
+    ? [...new Set(selectedElements.map((e) => e.type))]
+    : (["select", "hand", "eraser"].includes(tool) ? [] : [tool as ElementType]);
+
+  return (
+    <div className={`app theme-${theme}`}>
+      <canvas
+        ref={canvasRef}
+        className="scene"
+        style={{ cursor }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onDoubleClick={onDoubleClick}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+
+      {editingEl && (
+        <textarea
+          ref={textareaRef}
+          autoFocus
+          className="text-editor"
+          value={editingEl.text ?? ""}
+          spellCheck={false}
+          wrap="off"
+          style={{
+            left: sceneToScreen(editingEl.x, editingEl.y, viewport)[0],
+            top: sceneToScreen(editingEl.x, editingEl.y, viewport)[1],
+            font: fontString(editingEl.fontSize * viewport.zoom),
+            lineHeight: LINE_HEIGHT,
+            color: editingEl.strokeColor,
+            opacity: editingEl.opacity / 100,
+            width: (editingEl.width + editingEl.fontSize) * viewport.zoom,
+            height: editingEl.height * viewport.zoom,
+          }}
+          onChange={(e) => {
+            const text = e.target.value;
+            setElements(
+              elementsRef.current.map((el) =>
+                el.id === editingEl.id
+                  ? { ...el, text, ...measureText(text, el.fontSize), version: el.version + 1 }
+                  : el,
+              ),
+            );
+          }}
+          onBlur={finishTextEditing}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+        />
+      )}
+
+      {elements.length === 0 && !editingId && (
+        <div className="welcome" aria-hidden="true">
+          <div className="welcome-logo">Sketchboard</div>
+          <p>Your drawings are saved in your browser.</p>
+          <p className="welcome-sub">Pick a tool and start sketching · press <kbd>?</kbd> for shortcuts</p>
+        </div>
+      )}
+
+      {/* top-left menu */}
+      <div className="top-left">
+        <button className="island icon-btn" title="Menu" aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>
+          {Icons.menu}
+        </button>
+        {menuOpen && (
+          <div className="island menu" role="menu">
+            <button role="menuitem" onClick={() => { fileInputRef.current?.click(); setMenuOpen(false); }}>
+              {Icons.open} Open…
+            </button>
+            <button role="menuitem" onClick={saveToFile}>{Icons.save} Save to file</button>
+            <button role="menuitem" onClick={exportPng}>{Icons.image} Export image (PNG)</button>
+            <button role="menuitem" onClick={clearCanvas}>{Icons.trash} Clear canvas</button>
+            <hr />
+            <button role="menuitem" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+              {theme === "dark" ? Icons.sun : Icons.moon} {theme === "dark" ? "Light mode" : "Dark mode"}
+            </button>
+            <button role="menuitem" onClick={() => setShowGrid((v) => !v)}>
+              {Icons.grid} {showGrid ? "Hide grid" : "Show grid"}
+            </button>
+            <button role="menuitem" onClick={() => { setHelpOpen(true); setMenuOpen(false); }}>
+              {Icons.help} Help & shortcuts
+            </button>
+            <a role="menuitem" href={REPO_URL} target="_blank" rel="noreferrer">
+              {Icons.github} Source on GitHub
+            </a>
+          </div>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) openFile(f);
+            e.target.value = "";
+          }}
+        />
+      </div>
+
+      {/* toolbar */}
+      <div className="toolbar-wrap">
+        <div className="island toolbar" role="toolbar" aria-label="Tools">
+          <button
+            className={`icon-btn lock ${toolLocked ? "active" : ""}`}
+            title={`Keep selected tool active after drawing — Q`}
+            aria-pressed={toolLocked}
+            onClick={() => setToolLocked((v) => !v)}
+          >
+            {toolLocked ? Icons.lock : Icons.unlock}
+          </button>
+          <span className="divider" />
+          {TOOLS.map((t) => (
+            <button
+              key={t.id}
+              className={`icon-btn tool ${tool === t.id ? "active" : ""}`}
+              title={`${t.label} — ${t.key}${t.num ? ` or ${t.num}` : ""}`}
+              aria-label={t.label}
+              aria-pressed={tool === t.id}
+              onClick={() => selectTool(t.id)}
+            >
+              {Icons[t.id as keyof typeof Icons]}
+              {t.num && <span className="tool-num">{t.num}</span>}
+            </button>
+          ))}
+        </div>
+        {TOOL_HINTS[tool] && !isInteracting && <div className="hint">{TOOL_HINTS[tool]}</div>}
+      </div>
+
+      {showPanel && (
+        <PropertiesPanel
+          types={panelTypes}
+          style={selectedElements[0] ?? style}
+          hasSelection={selectedElements.length > 0}
+          onChange={changeStyle}
+          onReorder={reorder}
+          onDuplicate={duplicateSelected}
+          onDelete={deleteSelected}
+        />
+      )}
+
+      {/* bottom-left: zoom + history */}
+      <div className="bottom-left">
+        <div className="island group">
+          <button className="icon-btn" title="Zoom out — Ctrl −" onClick={() => zoomAt([size.w / 2, size.h / 2], viewport.zoom / 1.2)}>−</button>
+          <button className="zoom-label" title="Reset zoom — Ctrl 0 · Shift+1 to fit" onClick={() => zoomAt([size.w / 2, size.h / 2], 1)}>
+            {Math.round(viewport.zoom * 100)}%
+          </button>
+          <button className="icon-btn" title="Zoom in — Ctrl +" onClick={() => zoomAt([size.w / 2, size.h / 2], viewport.zoom * 1.2)}>+</button>
+        </div>
+        <div className="island group">
+          <button className="icon-btn" title="Undo — Ctrl Z" disabled={!historyState.canUndo} onClick={undo}>{Icons.undo}</button>
+          <button className="icon-btn" title="Redo — Ctrl Shift Z" disabled={!historyState.canRedo} onClick={redo}>{Icons.redo}</button>
+        </div>
+      </div>
+
+      <div className="bottom-right">
+        <button className="island icon-btn" title="Help — ?" aria-label="Help" onClick={() => setHelpOpen(true)}>
+          {Icons.help}
+        </button>
+      </div>
+
+      {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}

@@ -1,0 +1,86 @@
+import { REPO_URL } from "./config";
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = isMac ? "⌘" : "Ctrl";
+
+const GROUPS: { title: string; rows: [string, string[]][] }[] = [
+  {
+    title: "Tools",
+    rows: [
+      ["Hand (pan)", ["H"]],
+      ["Selection", ["V", "1"]],
+      ["Rectangle", ["R", "2"]],
+      ["Diamond", ["D", "3"]],
+      ["Ellipse", ["O", "4"]],
+      ["Arrow", ["A", "5"]],
+      ["Line", ["L", "6"]],
+      ["Draw", ["P", "7"]],
+      ["Text", ["T", "8"]],
+      ["Eraser", ["E", "0"]],
+      ["Keep tool active", ["Q"]],
+    ],
+  },
+  {
+    title: "Editor",
+    rows: [
+      ["Undo", [`${MOD} Z`]],
+      ["Redo", [`${MOD} Shift Z`]],
+      ["Copy / Cut / Paste", [`${MOD} C`, `${MOD} X`, `${MOD} V`]],
+      ["Duplicate", [`${MOD} D`, "Alt + drag"]],
+      ["Select all", [`${MOD} A`]],
+      ["Delete", ["Delete"]],
+      ["Move selection", ["Arrows", "Shift + Arrows"]],
+      ["Bring forward / to front", [`${MOD} ]`, `${MOD} Shift ]`]],
+      ["Send backward / to back", [`${MOD} [`, `${MOD} Shift [`]],
+      ["Edit text", ["Double-click"]],
+    ],
+  },
+  {
+    title: "View",
+    rows: [
+      ["Pan", ["Space + drag", "Scroll"]],
+      ["Zoom", [`${MOD} + scroll`, `${MOD} +`, `${MOD} −`]],
+      ["Reset zoom", [`${MOD} 0`]],
+      ["Zoom to fit", ["Shift 1"]],
+      ["This dialog", ["?"]],
+    ],
+  },
+];
+
+export function HelpDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="backdrop" onPointerDown={onClose}>
+      <div
+        className="island dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="help-title"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <header>
+          <h2 id="help-title">Keyboard shortcuts</h2>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}>✕</button>
+        </header>
+        <div className="help-grid">
+          {GROUPS.map((g) => (
+            <section key={g.title}>
+              <h3>{g.title}</h3>
+              {g.rows.map(([label, keys]) => (
+                <div className="help-row" key={label}>
+                  <span>{label}</span>
+                  <span className="keys">
+                    {keys.map((k) => <kbd key={k}>{k}</kbd>)}
+                  </span>
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>
+        <footer>
+          Sketchboard is open source under the MIT license ·{" "}
+          <a href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a>
+        </footer>
+      </div>
+    </div>
+  );
+}
