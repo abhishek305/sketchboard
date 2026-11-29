@@ -11,7 +11,7 @@ Thanks for helping out! This guide covers how to get set up and how to get a cha
 ## Setup
 
 ```bash
-git clone https://github.com/<your-username>/sketchboard.git
+git clone https://github.com/abhishek305/sketchboard.git
 cd sketchboard
 npm install
 npm run dev

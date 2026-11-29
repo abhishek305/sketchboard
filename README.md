@@ -31,7 +31,7 @@ Press `?` in the app for the full shortcut list.
 Requirements: Node.js 20+ and npm.
 
 ```bash
-git clone https://github.com/<your-username>/sketchboard.git
+git clone https://github.com/abhishek305/sketchboard.git
 cd sketchboard
 npm install
 npm run dev        # http://localhost:5173
