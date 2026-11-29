@@ -7,6 +7,8 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 - **Tools:** rectangle, diamond, ellipse, arrow, line, freehand draw, text, eraser, hand (pan)
 - **Styling:** stroke & background colors (plus custom picker), hachure / cross-hatch / solid fills, stroke width, solid / dashed / dotted strokes, sloppiness, font size, opacity
 - **Connected diagrams:** arrows and lines attach to shapes and follow them when you move or resize; drag an arrow's end onto a shape to attach it
+- **Flowcharts in seconds:** select a shape and click a **+** on any side (or press `Ctrl/⌘` + arrow key) to add a connected copy with an arrow and start typing its label; `Alt` + arrow keys jump between connected shapes
+- **Elbow arrows:** switch any arrow or line to right-angled routing in the style panel; quick-add connectors are elbow by default
 - **Labels in shapes:** double-click a rectangle, diamond or ellipse (or press Enter) to type a centred label that wraps, and the shape grows to fit
 - **Editing:** select, marquee multi-select, move, resize from 8 handles (Shift keeps proportions), Alt+drag to duplicate, layer ordering, copy / cut / paste, undo / redo
 - **Canvas:** infinite pan & zoom (scroll, Ctrl/⌘ + scroll, Space + drag), optional grid, zoom-to-fit
@@ -19,7 +21,7 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 2. **Click and drag** on the canvas to draw. Hold `Shift` for squares, circles and 15° angle snapping.
 3. **Style it** in the left panel: colours, fill, stroke width/style, sloppiness, font size and opacity. Changes apply to the selection and become the default for new shapes.
 4. **Select and edit** with `V`: click a shape, drag a box to select several, drag to move, pull the handles to resize, `Alt` + drag to duplicate. Double-click text to edit it, or double-click a shape to give it a label.
-5. **Connect shapes**: draw an arrow (`A`) from one shape to another. Both ends attach and stay attached when you move things around. Select an arrow and drag either end to re-attach it.
+5. **Connect shapes**: draw an arrow (`A`) from one shape to another. Both ends attach and stay attached when you move things around. Select an arrow and drag either end to re-attach it. To build a flowchart fast, select a shape and click a **+** next to it (or press `Ctrl/⌘` + an arrow key): you get a connected shape, ready for its label.
 6. **Move around**: scroll to pan, `Ctrl/⌘` + scroll to zoom, `Space` + drag to pan, `Shift` + `1` to fit everything on screen.
 7. **Keep your work**: everything autosaves in your browser. Use **Menu → Save to file** to download a `.sketchboard.json` you can reopen later with **Menu → Open**, or **Export image** for a PNG.
 

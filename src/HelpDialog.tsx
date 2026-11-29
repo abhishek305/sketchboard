@@ -34,6 +34,8 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Send backward / to back", [`${MOD} [`, `${MOD} Shift [`]],
       ["Edit text / add label to a shape", ["Double-click", "Enter"]],
       ["Attach arrow to a shape", ["Draw or drag its end onto the shape"]],
+      ["Add connected shape (flowchart)", [`${MOD} Arrow`, "Click +"]],
+      ["Jump to connected shape", ["Alt Arrow"]],
     ],
   },
   {

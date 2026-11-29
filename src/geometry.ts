@@ -382,37 +382,106 @@ export const outlinePoint = (el: SceneElement, toward: Point, gap: number): Poin
   return [cx + dx * t + (dx / len) * gap, cy + dy * t + (dy / len) * gap];
 };
 
+type Dir = "h" | "v";
+
+/** Midpoint of the shape side facing `toward`, pushed out by `gap`, plus the direction it leaves in. */
+const sideAnchor = (el: SceneElement, toward: Point, gap: number): { p: Point; dir: Dir } => {
+  const [cx, cy] = centerOf(el);
+  const hw = Math.max(el.width / 2, 0.5);
+  const hh = Math.max(el.height / 2, 0.5);
+  const dx = toward[0] - cx;
+  const dy = toward[1] - cy;
+  if (Math.abs(dx) / hw >= Math.abs(dy) / hh) {
+    const sx = Math.sign(dx) || 1;
+    return { p: [cx + sx * (hw + gap), cy], dir: "h" };
+  }
+  const sy = Math.sign(dy) || 1;
+  return { p: [cx, cy + sy * (hh + gap)], dir: "v" };
+};
+
+/** Drops duplicate and collinear points so straight runs stay a single segment. */
+const simplify = (pts: Point[]): Point[] => {
+  const out: Point[] = [];
+  for (const p of pts) {
+    const prev = out[out.length - 1];
+    if (prev && Math.abs(prev[0] - p[0]) < 0.5 && Math.abs(prev[1] - p[1]) < 0.5) continue;
+    if (out.length >= 2) {
+      const a = out[out.length - 2];
+      const b = out[out.length - 1];
+      const cross = (b[0] - a[0]) * (p[1] - b[1]) - (b[1] - a[1]) * (p[0] - b[0]);
+      if (Math.abs(cross) < 0.5) out.pop();
+    }
+    out.push(p);
+  }
+  if (out.length === 1) out.push([...out[0]] as Point);
+  return out;
+};
+
+/** Right-angled route between two points, leaving and entering in the given directions. */
+const elbowRoute = (s: Point, sDir: Dir, e: Point, eDir: Dir): Point[] => {
+  if (sDir === "h" && eDir === "h") {
+    const mx = (s[0] + e[0]) / 2;
+    return simplify([s, [mx, s[1]], [mx, e[1]], e]);
+  }
+  if (sDir === "v" && eDir === "v") {
+    const my = (s[1] + e[1]) / 2;
+    return simplify([s, [s[0], my], [e[0], my], e]);
+  }
+  return simplify(sDir === "h" ? [s, [e[0], s[1]], e] : [s, [s[0], e[1]], e]);
+};
+
+const needsRouting = (el: SceneElement) =>
+  isConnector(el) &&
+  !!el.points &&
+  el.points.length >= 2 &&
+  (!!el.startBinding || !!el.endBinding || el.arrowType === "elbow" || el.points.length > 2);
+
 /**
- * Re-routes every bound line/arrow so its ends sit on the outline of the shapes they
- * are attached to, and drops bindings to shapes that no longer exist.
+ * Re-routes lines and arrows: attached ends sit on the shapes they're attached to, elbow
+ * connectors get right-angled routes, and bindings to deleted shapes are dropped.
  * Returns the same array when nothing changed.
  */
 export const updateBindings = (elements: SceneElement[]): SceneElement[] => {
-  if (!elements.some((e) => e.startBinding || e.endBinding)) return elements;
+  if (!elements.some(needsRouting)) return elements;
   const byId = new Map(elements.map((e) => [e.id, e]));
   let changed = false;
   const next = elements.map((el) => {
-    if (!isConnector(el) || (!el.startBinding && !el.endBinding) || !el.points || el.points.length < 2) return el;
+    if (!needsRouting(el)) return el;
     const start = el.startBinding ? byId.get(el.startBinding) : undefined;
     const end = el.endBinding ? byId.get(el.endBinding) : undefined;
-    const pts = el.points;
-    const absStart: Point = [el.x + pts[0][0], el.y + pts[0][1]];
-    const absEnd: Point = [el.x + pts[pts.length - 1][0], el.y + pts[pts.length - 1][1]];
+    const old = el.points!.map(([px, py]) => [el.x + px, el.y + py] as Point);
+    const absStart = old[0];
+    const absEnd = old[old.length - 1];
     const gap = 4 + el.strokeWidth;
-    const s = start ? outlinePoint(start, end ? centerOf(end) : absEnd, gap) : absStart;
-    const e = end ? outlinePoint(end, start ? centerOf(start) : absStart, gap) : absEnd;
+
+    let route: Point[];
+    if (el.arrowType === "elbow") {
+      const sA = start ? sideAnchor(start, end ? centerOf(end) : absEnd, gap) : null;
+      const eA = end ? sideAnchor(end, start ? centerOf(start) : absStart, gap) : null;
+      const s = sA?.p ?? absStart;
+      const e = eA?.p ?? absEnd;
+      const dominant: Dir = Math.abs(e[0] - s[0]) >= Math.abs(e[1] - s[1]) ? "h" : "v";
+      const sDir = sA?.dir ?? eA?.dir ?? dominant;
+      const eDir = eA?.dir ?? sDir;
+      route = elbowRoute(s, sDir, e, eDir);
+    } else {
+      const s = start ? outlinePoint(start, end ? centerOf(end) : absEnd, gap) : absStart;
+      const e = end ? outlinePoint(end, start ? centerOf(start) : absStart, gap) : absEnd;
+      route = [s, e];
+    }
+
     const staleBinding = (!!el.startBinding && !start) || (!!el.endBinding && !end);
-    const moved =
-      Math.abs(s[0] - absStart[0]) > 0.01 || Math.abs(s[1] - absStart[1]) > 0.01 ||
-      Math.abs(e[0] - absEnd[0]) > 0.01 || Math.abs(e[1] - absEnd[1]) > 0.01;
-    if (!moved && !staleBinding) return el;
+    const same =
+      route.length === old.length &&
+      route.every((p, i) => Math.abs(p[0] - old[i][0]) < 0.01 && Math.abs(p[1] - old[i][1]) < 0.01);
+    if (same && !staleBinding) return el;
     changed = true;
-    const middle = pts.slice(1, -1).map(([px, py]) => [el.x + px - s[0], el.y + py - s[1]] as Point);
+    const [ox, oy] = route[0];
     return syncLinearSize({
       ...el,
-      x: s[0],
-      y: s[1],
-      points: [[0, 0], ...middle, [e[0] - s[0], e[1] - s[1]]],
+      x: ox,
+      y: oy,
+      points: route.map(([px, py]) => [px - ox, py - oy] as Point),
       startBinding: start ? el.startBinding : null,
       endBinding: end ? el.endBinding : null,
       version: el.version + 1,

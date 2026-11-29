@@ -29,6 +29,8 @@ button { font: inherit; color: inherit; }
 .app { position: fixed; inset: 0; user-select: none; -webkit-user-select: none; }
 .scene { position: absolute; inset: 0; touch-action: none; display: block; }
 .theme-dark .scene, .theme-dark .text-editor { filter: invert(93%) hue-rotate(180deg); }
+.quick-add { position: absolute; z-index: 1; width: 24px; height: 24px; transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid var(--accent); background: var(--island); color: var(--accent); font-size: 16px; line-height: 1; display: grid; place-items: center; cursor: pointer; opacity: 0.55; transition: opacity 0.12s, transform 0.12s; padding: 0; }
+.quick-add:hover, .quick-add:focus-visible { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
 
 .island { background: var(--island); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
 .icon-btn { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; position: relative; font-size: 18px; }

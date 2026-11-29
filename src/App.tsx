@@ -45,6 +45,7 @@ const STORAGE_KEY = "sketchboard:scene:v1";
 const PREFS_KEY = "sketchboard:prefs:v1";
 const FILE_TYPE = "sketchboard";
 const CLIPBOARD_TYPE = "sketchboard/clipboard";
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 import { REPO_URL } from "./config";
 
 const TOOLS: { id: Tool; label: string; key: string; num?: string }[] = [
@@ -806,6 +807,102 @@ export default function App() {
     setSelected(new Set());
   };
 
+  // ---------- flowchart quick-add ----------
+
+  type Direction = "up" | "down" | "left" | "right";
+  const DIRECTION_KEYS: Record<string, Direction> = {
+    arrowup: "up",
+    arrowdown: "down",
+    arrowleft: "left",
+    arrowright: "right",
+  };
+
+  /** The one selected shape that can grow a flowchart, if any. */
+  const flowSource = () => {
+    const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
+    return sel.length === 1 && isContainer(sel[0]) ? sel[0] : null;
+  };
+
+  /**
+   * Adds a copy of the selected shape next to it in `dir`, connected by an elbow arrow,
+   * then starts editing the new shape's label. Siblings are stacked so they don't overlap.
+   */
+  const quickAdd = (dir: Direction) => {
+    const src = flowSource();
+    if (!src) return;
+    const gap = 80;
+    const horizontal = dir === "left" || dir === "right";
+    let x = dir === "right" ? src.x + src.width + gap : dir === "left" ? src.x - gap - src.width : src.x;
+    let y = dir === "down" ? src.y + src.height + gap : dir === "up" ? src.y - gap - src.height : src.y;
+    const els = elementsRef.current;
+    const overlaps = (cx: number, cy: number) =>
+      els.some((el) => {
+        if (isConnector(el)) return false;
+        const b = getElementBounds(el);
+        const m = 16;
+        return cx < b.x2 + m && cx + src.width > b.x1 - m && cy < b.y2 + m && cy + src.height > b.y1 - m;
+      });
+    // try the spot in line first, then alternate either side of it
+    const step = horizontal ? src.height + 40 : src.width + 40;
+    const baseX = x, baseY = y;
+    for (let i = 1; i < 12 && overlaps(x, y); i++) {
+      const offset = Math.ceil(i / 2) * step * (i % 2 ? 1 : -1);
+      x = horizontal ? baseX : baseX + offset;
+      y = horizontal ? baseY + offset : baseY;
+    }
+    const shape: SceneElement = {
+      ...src,
+      id: randomId(),
+      seed: randomSeed(),
+      x,
+      y,
+      text: undefined,
+      version: 1,
+    };
+    const arrow: SceneElement = {
+      ...newElement("arrow", src.x + src.width / 2, src.y + src.height / 2),
+      strokeColor: src.strokeColor,
+      strokeWidth: src.strokeWidth,
+      strokeStyle: "solid",
+      roughness: src.roughness,
+      arrowType: "elbow",
+      startBinding: src.id,
+      endBinding: shape.id,
+    };
+    commit([...els, shape, arrow]);
+    startTextEditing(elementsRef.current.find((e) => e.id === shape.id)!, false);
+  };
+
+  /** Moves the selection to the connected shape that lies in `dir`. */
+  const navigateFlow = (dir: Direction) => {
+    const src = flowSource();
+    if (!src) return;
+    const els = elementsRef.current;
+    const byId = new Map(els.map((e) => [e.id, e]));
+    const cx = src.x + src.width / 2, cy = src.y + src.height / 2;
+    let best: SceneElement | null = null;
+    let bestDist = Infinity;
+    for (const el of els) {
+      if (!isConnector(el)) continue;
+      const otherId =
+        el.startBinding === src.id ? el.endBinding : el.endBinding === src.id ? el.startBinding : null;
+      const other = otherId ? byId.get(otherId) : undefined;
+      if (!other) continue;
+      const dx = other.x + other.width / 2 - cx;
+      const dy = other.y + other.height / 2 - cy;
+      const inDir =
+        dir === "right" ? dx > Math.abs(dy) * 0.5 :
+        dir === "left" ? -dx > Math.abs(dy) * 0.5 :
+        dir === "down" ? dy > Math.abs(dx) * 0.5 : -dy > Math.abs(dx) * 0.5;
+      const dist = Math.hypot(dx, dy);
+      if (inDir && dist < bestDist) {
+        best = other;
+        bestDist = dist;
+      }
+    }
+    if (best) setSelected(new Set([best.id]));
+  };
+
   const duplicateSelected = () => {
     const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
     if (!sel.length) return;
@@ -936,8 +1033,9 @@ export default function App() {
   // ---------- keyboard & clipboard ----------
 
   const editText = (el: SceneElement) => startTextEditing(el, false);
-  const latest = useRef({ undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText });
-  latest.current = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText };
+  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource };
+  const latest = useRef(actions);
+  latest.current = actions;
 
   useEffect(() => {
     const isTyping = (t: EventTarget | null) =>
@@ -967,9 +1065,13 @@ export default function App() {
         else if (key === "0") { e.preventDefault(); a.zoomAt([window.innerWidth / 2, window.innerHeight / 2], 1); }
         else if (e.code === "BracketRight") { e.preventDefault(); a.reorder(e.shiftKey ? "front" : "forward"); }
         else if (e.code === "BracketLeft") { e.preventDefault(); a.reorder(e.shiftKey ? "back" : "backward"); }
+        else if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.quickAdd(DIRECTION_KEYS[key]); }
         return;
       }
-      if (e.altKey) return;
+      if (e.altKey) {
+        if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.navigateFlow(DIRECTION_KEYS[key]); }
+        return;
+      }
       if (key === "delete" || key === "backspace") { e.preventDefault(); a.deleteSelected(); return; }
       if (key === "escape") { setSelected(new Set()); setMenuOpen(false); setHelpOpen(false); a.selectTool("select"); return; }
       if (key === "?" ) { setHelpOpen((v) => !v); return; }
@@ -1026,6 +1128,10 @@ export default function App() {
   // ---------- render ----------
 
   const editingEl = editingId ? elements.find((e) => e.id === editingId) : null;
+  const quickAddSource =
+    tool === "select" && !editingId && !isInteracting && selectedElements.length === 1 && isContainer(selectedElements[0])
+      ? selectedElements[0]
+      : null;
 
   /** Positions the text editor over free text, or centred inside a shape for labels. */
   const textEditorStyle = (el: SceneElement): React.CSSProperties => {
@@ -1222,6 +1328,33 @@ export default function App() {
           {Icons.help}
         </button>
       </div>
+
+      {quickAddSource && (
+        <>
+          {(["up", "right", "down", "left"] as Direction[]).map((dir) => {
+            const b = getElementBounds(quickAddSource);
+            const [x1, y1] = sceneToScreen(b.x1, b.y1, viewport);
+            const [x2, y2] = sceneToScreen(b.x2, b.y2, viewport);
+            const off = 34;
+            const left = dir === "left" ? x1 - off : dir === "right" ? x2 + off : (x1 + x2) / 2;
+            const top = dir === "up" ? y1 - off : dir === "down" ? y2 + off : (y1 + y2) / 2;
+            const arrow = { up: "↑", right: "→", down: "↓", left: "←" }[dir];
+            return (
+              <button
+                key={dir}
+                className="quick-add"
+                style={{ left, top }}
+                title={`Add connected shape ${dir} — ${isMac ? "⌘" : "Ctrl"} ${arrow}`}
+                aria-label={`Add connected shape ${dir}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => quickAdd(dir)}
+              >
+                +
+              </button>
+            );
+          })}
+        </>
+      )}
 
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       {toast && <div className="toast" role="status">{toast}</div>}

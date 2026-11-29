@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ElementType, FillStyle, StrokeStyle, StyleProps } from "./types";
+import type { ArrowType, ElementType, FillStyle, StrokeStyle, StyleProps } from "./types";
 import { Icons } from "./icons";
 
 const STROKE_COLORS = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00", "#9c36b5"];
@@ -172,6 +172,19 @@ export function PropertiesPanel({ types, showFontSize, style, hasSelection, onCh
               { value: 0, label: sloppy("M3 14C7 6 12 6 17 10"), title: "Architect" },
               { value: 1, label: sloppy("M3 14C6 7 9 8 11 9s4 0 6-2"), title: "Artist" },
               { value: 2, label: sloppy("M3 14c2-6 3-2 5-5s2 3 4 0 3-3 5-2"), title: "Cartoonist" },
+            ]}
+          />
+        </Section>
+      )}
+
+      {has("arrow", "line") && (
+        <Section title="Arrow type">
+          <Choice<ArrowType>
+            value={style.arrowType ?? "straight"}
+            onPick={(v) => onChange({ arrowType: v })}
+            options={[
+              { value: "straight", label: sloppy("M3 17L17 3"), title: "Straight" },
+              { value: "elbow", label: sloppy("M3 16h7V4h7"), title: "Elbow (right angles)" },
             ]}
           />
         </Section>
