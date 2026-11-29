@@ -1,0 +1,65 @@
+# Sketchboard maintenance log
+
+This file is the maintainer's memory between runs: vision, roadmap, what shipped, known issues.
+The weekly maintainer routine reads it first and adds a dated entry at the bottom.
+
+## Vision
+
+One free, open-source place for both **freeform sketching** and **structured diagramming**, so people don't have to switch between a hand-drawn whiteboard and a tool for flowcharts, mind maps and wireframes.
+
+Constraints: runs entirely in the browser, free to host (Vercel Hobby), no paid APIs or secrets, old drawings always keep loading.
+
+## Roadmap
+
+Ranked by user value against effort. Build from the top unless a bug or security fix comes first.
+
+### Tier 1: foundations everything else needs
+
+1. **Arrows that bind to shapes.** Arrow ends attach to a shape's edge and follow it when the shape moves or resizes. Flowcharts and mind maps both depend on this.
+2. **Text inside shapes.** Double-click a rectangle, diamond or ellipse to type a centred label that wraps and moves with the shape.
+3. **Elbow and curved arrows.** Right-angle routing, as in a tidy flowchart, plus smooth curves, with draggable midpoints.
+4. **Grouping, alignment and distribution.** Ctrl+G to group; align left, centre or right and distribute evenly from the properties panel.
+5. **Snapping and smart guides** to other shapes' edges and centres, plus snap-to-grid.
+6. **A "clean" style toggle** that switches between hand-drawn and crisp shapes, per element or for the whole board. This makes the same file work as a sketch or as a polished diagram.
+
+### Tier 2: Whimsical-style structured modes
+
+7. **Flowchart quick-add.** Hover over a selected shape to show + handles on each side. Clicking one creates a connected copy in that direction with the arrow already bound. Tab adds a sibling, and arrow keys move between connected nodes. This is the core of Whimsical's flowchart speed.
+8. **Mind map mode.** Keyboard-first: Enter adds a sibling, Tab adds a child, branches lay themselves out automatically and get coloured per branch, and nodes can collapse and expand. Mind maps are stored as normal elements plus parent links, so they stay editable on the free canvas.
+9. **Wireframe kit.** A component library of buttons, inputs, checkboxes, toggles, dropdowns, cards, navbars, browser and phone frames, avatars, image placeholders, tables and icons, in a sketchy low-fidelity look. Drag them onto the canvas.
+10. **Sticky notes.** Coloured, auto-sizing text notes for brainstorming, with a quick way to grid-arrange a selection.
+11. **Frames and boards.** Named frames to organise sections, export a frame on its own, and present frames as slides.
+12. **Templates gallery.** Ready-made user flow, sprint retro, system architecture, wireframe page and mind map templates. These are just bundled `.sketchboard.json` files.
+13. **Text to diagram, free and offline.** Paste Mermaid, or a simple indented outline, and get an editable flowchart, sequence diagram or mind map, parsed in the browser. It covers most of what "AI flowcharts" do with no API cost.
+14. **Optional AI generation.** Off by default. A user can supply their own API key, stored only in their browser, to generate diagrams from a prompt. The project never pays for it and never sends keys anywhere else.
+
+### Tier 3: polish and reach
+
+15. Images: paste, drop and upload, stored as data URLs or in IndexedDB.
+16. Export to SVG, copy as PNG to the clipboard, and export with a transparent background.
+17. Shareable read-only links with client-side encryption (key in the URL fragment), with the blob stored on a free tier.
+18. Element and canvas locking, a minimap, presentation mode, laser pointer.
+19. Touch and pen: pinch-zoom, palm rejection, pressure-sensitive freedraw.
+20. Accessibility: keyboard navigation across elements, screen-reader labels, high-contrast theme.
+21. Performance: spatial index for hit testing, and a cached bitmap for static elements so big scenes stay fast.
+22. Localisation (i18n) and a PWA so it works offline and can be installed.
+
+### Later (needs a free-tier backend; decide before building)
+
+- Per-user cloud sync and a "My boards" page (Supabase free tier with Row Level Security).
+- Real-time collaboration with live cursors (Yjs plus a free relay).
+- Comments on elements.
+
+## Known issues
+
+- Freedraw strokes are smoothed but have no pressure or tapering yet.
+- Lines and arrows have only two points; multi-point editing isn't built yet.
+
+## Log
+
+### 2026-11-29: initial release
+
+- Shipped: rectangle, diamond, ellipse, arrow, line, freedraw, text and eraser tools; a style panel; select, move, resize and layering; undo and redo; pan and zoom; dark mode; grid; local autosave; JSON save and open; PNG export; help dialog.
+- Deployed to Vercel at https://sketchboard-eight.vercel.app.
+- Research: Whimsical's strengths are speed of structured diagrams (flowchart quick-add, keyboard mind maps), a wireframe component kit, templates, and AI generation from text. Excalidraw users value simplicity and that it's free. Plan: get the Tier 1 foundations in, then Whimsical-style modes on the same canvas.
+- Next: Tier 1 items 1 and 2 (bound arrows, text inside shapes).

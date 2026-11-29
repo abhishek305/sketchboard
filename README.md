@@ -2,8 +2,6 @@
 
 An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes and ideas right in your browser — no account, no backend. Your drawing is saved locally in your browser.
 
-Inspired by [Excalidraw](https://excalidraw.com) and built from scratch with React, TypeScript, Vite and [Rough.js](https://roughjs.com). Not affiliated with Excalidraw.
-
 ## Features
 
 - **Tools:** rectangle, diamond, ellipse, arrow, line, freehand draw, text, eraser, hand (pan)
@@ -64,7 +62,7 @@ Sketchboard is a static site, so any static host works. On Vercel, import the re
 
 Contributions of all sizes are welcome: bug reports, docs fixes, new tools, performance work. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, then pick an issue labelled `good first issue` or open one to discuss your idea.
 
-**Roadmap ideas:** arrows that bind to shapes, curved and elbow arrows, image support, SVG export, shape libraries, shareable links, cloud sync per user, real-time collaboration.
+**Roadmap:** see [MAINTENANCE.md](MAINTENANCE.md). Up next: arrows that bind to shapes and text inside shapes, then flowchart quick-add, mind map mode, a wireframe kit, sticky notes, templates and text-to-diagram, so sketching and structured diagrams live in one app.
 
 ## License
 
