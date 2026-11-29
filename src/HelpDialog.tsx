@@ -32,7 +32,8 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Move selection", ["Arrows", "Shift + Arrows"]],
       ["Bring forward / to front", [`${MOD} ]`, `${MOD} Shift ]`]],
       ["Send backward / to back", [`${MOD} [`, `${MOD} Shift [`]],
-      ["Edit text", ["Double-click"]],
+      ["Edit text / add label to a shape", ["Double-click", "Enter"]],
+      ["Attach arrow to a shape", ["Draw or drag its end onto the shape"]],
     ],
   },
   {

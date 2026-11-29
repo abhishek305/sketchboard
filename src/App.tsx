@@ -12,14 +12,20 @@ import type {
 import { DEFAULT_STYLE, LINE_HEIGHT } from "./types";
 import {
   HANDLE_CURSORS,
+  applyLabel,
   boundsContain,
+  detachFromStatic,
+  getBindableAt,
+  getLabelBox,
+  isConnector,
+  isContainer,
+  updateBindings,
   fontString,
   getCommonBounds,
   getElementAt,
   getElementBounds,
   getHandleAt,
   hitTest,
-  isLinear,
   measureText,
   randomId,
   randomSeed,
@@ -73,7 +79,8 @@ type Interaction =
   | { kind: "move"; origin: Point; originals: SceneElement[] }
   | { kind: "resize"; handle: HandleId; bounds: Bounds; originals: SceneElement[] }
   | { kind: "marquee"; origin: Point; base: Set<string> }
-  | { kind: "erase"; last: Point };
+  | { kind: "erase"; last: Point }
+  | { kind: "point"; id: string; index: number };
 
 interface Prefs {
   theme: "light" | "dark";
@@ -118,16 +125,21 @@ const download = (blob: Blob, name: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-const cloneElements = (els: SceneElement[], dx: number, dy: number) =>
-  els.map((e) => ({
+/** Copies elements with new ids; arrows stay attached only to shapes copied with them. */
+const cloneElements = (els: SceneElement[], dx: number, dy: number) => {
+  const ids = new Map(els.map((e) => [e.id, randomId()]));
+  return els.map((e) => ({
     ...e,
-    id: randomId(),
+    id: ids.get(e.id)!,
     seed: randomSeed(),
     x: e.x + dx,
     y: e.y + dy,
     version: 1,
     points: e.points?.map((p) => [...p] as Point),
+    startBinding: e.startBinding ? ids.get(e.startBinding) ?? null : e.startBinding,
+    endBinding: e.endBinding ? ids.get(e.endBinding) ?? null : e.endBinding,
   }));
+};
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -153,6 +165,7 @@ export default function App() {
   const [isInteracting, setIsInteracting] = useState(false);
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
   const [toast, setToast] = useState<string | null>(null);
+  const [bindTargetId, setBindTargetId] = useState<string | null>(null);
 
   const elementsRef = useRef(elements);
   const selectedRef = useRef(selectedIds);
@@ -169,8 +182,10 @@ export default function App() {
   // ---------- state helpers ----------
 
   const setElements = useCallback((next: SceneElement[]) => {
-    elementsRef.current = next;
-    setElementsState(next);
+    // keep arrows glued to the shapes they're attached to
+    const routed = updateBindings(next);
+    elementsRef.current = routed;
+    setElementsState(routed);
   }, []);
 
   const setSelected = useCallback((next: Set<string>) => {
@@ -292,10 +307,11 @@ export default function App() {
         erasingIds,
         showGrid,
         hideHandles: isInteracting && interaction.current.kind === "create",
+        bindTargetId,
       }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [elements, selectedIds, viewport, marquee, editingId, erasingIds, showGrid, size, fontsReady, isInteracting]);
+  }, [elements, selectedIds, viewport, marquee, editingId, erasingIds, showGrid, size, fontsReady, isInteracting, bindTargetId]);
 
   // ---------- viewport ----------
 
@@ -377,6 +393,14 @@ export default function App() {
     snapshot.current = null;
     const el = elementsRef.current.find((e) => e.id === id);
     if (!el) return;
+    if (isContainer(el)) {
+      // an empty label just removes the label, never the shape
+      if (!el.text?.trim() && el.text !== undefined) {
+        setElements(elementsRef.current.map((e) => (e.id === id ? { ...e, text: undefined, version: e.version + 1 } : e)));
+      }
+      if (before && before !== elementsRef.current) pushHistory(before);
+      return;
+    }
     if (!el.text?.trim()) {
       setElements(elementsRef.current.filter((e) => e.id !== id));
       setSelected(new Set());
@@ -406,6 +430,25 @@ export default function App() {
 
   const tolerance = () => 8 / viewportRef.current.zoom;
 
+  /** The end point of a single selected line/arrow under the pointer, if any. */
+  const getEndpointAt = (selected: SceneElement[], p: Point) => {
+    if (selected.length !== 1 || !isConnector(selected[0])) return null;
+    const el = selected[0];
+    const pts = el.points ?? [];
+    const r = 10 / viewportRef.current.zoom;
+    for (const index of [pts.length - 1, 0]) {
+      const [px, py] = pts[index];
+      if (Math.hypot(p[0] - (el.x + px), p[1] - (el.y + py)) <= r) return { id: el.id, index };
+    }
+    return null;
+  };
+
+  /** Shape an arrow end at `p` would attach to (ignores the arrow itself). */
+  const bindCandidate = (p: Point, selfId: string) => {
+    const els = elementsRef.current.filter((e) => e.id !== selfId);
+    return getBindableAt(els, p, 4 / viewportRef.current.zoom);
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (editingId) {
       textareaRef.current?.blur();
@@ -430,7 +473,12 @@ export default function App() {
       case "select": {
         const selected = els.filter((el) => selectedRef.current.has(el.id));
         const bounds = getCommonBounds(selected);
-        if (bounds) {
+        const endpoint = getEndpointAt(selected, p);
+        if (endpoint) {
+          interaction.current = { kind: "point", id: endpoint.id, index: endpoint.index };
+          return;
+        }
+        if (bounds && !(selected.length === 1 && isConnector(selected[0]))) {
           const handle = getHandleAt(bounds, p, viewportRef.current.zoom);
           if (handle) {
             interaction.current = { kind: "resize", handle, bounds, originals: selected };
@@ -489,6 +537,9 @@ export default function App() {
       }
       default: {
         const el = newElement(tool, p[0], p[1]);
+        if (tool === "arrow" || tool === "line") {
+          el.startBinding = getBindableAt(els, p, 0)?.id ?? null;
+        }
         setElements([...els, el]);
         setSelected(new Set());
         interaction.current = { kind: "create", id: el.id, origin: p };
@@ -526,8 +577,9 @@ export default function App() {
     if (tool !== "select") return setCursor("crosshair");
     const els = elementsRef.current;
     const selected = els.filter((el) => selectedRef.current.has(el.id));
+    if (getEndpointAt(selected, p)) return setCursor("pointer");
     const bounds = getCommonBounds(selected);
-    if (bounds) {
+    if (bounds && !(selected.length === 1 && isConnector(selected[0]))) {
       const handle = getHandleAt(bounds, p, viewportRef.current.zoom);
       if (handle) return setCursor(HANDLE_CURSORS[handle]);
     }
@@ -568,7 +620,18 @@ export default function App() {
             }
             if (el.type === "line" || el.type === "arrow") {
               if (e.shiftKey) [dx, dy] = snapAngle(dx, dy);
-              return syncLinearSize({ ...el, points: [[0, 0], [dx, dy]], version: el.version + 1 });
+              const target = bindCandidate([ox + dx, oy + dy], el.id);
+              const endBinding = target && target.id !== el.startBinding ? target.id : null;
+              setBindTargetId(endBinding);
+              // the start is re-routed by updateBindings, so restore the raw origin first
+              return syncLinearSize({
+                ...el,
+                x: ox,
+                y: oy,
+                points: [[0, 0], [dx, dy]],
+                endBinding,
+                version: el.version + 1,
+              });
             }
             if (e.shiftKey) {
               const s = Math.max(Math.abs(dx), Math.abs(dy));
@@ -590,13 +653,20 @@ export default function App() {
       case "move": {
         const dx = p[0] - it.origin[0];
         const dy = p[1] - it.origin[1];
-        const moved = new Map(it.originals.map((o) => [o.id, translateElement(o, dx, dy)]));
+        const movingIds = new Set(it.originals.map((o) => o.id));
+        const moved = new Map(
+          it.originals.map((o) => [o.id, translateElement(detachFromStatic(o, movingIds), dx, dy)]),
+        );
         setElements(els.map((el) => moved.get(el.id) ?? el));
         return;
       }
       case "resize": {
+        const resizingIds = new Set(it.originals.map((o) => o.id));
         const resized = new Map(
-          resizeElements(it.originals, it.bounds, it.handle, p, e.shiftKey).map((r) => [r.id, r]),
+          resizeElements(it.originals, it.bounds, it.handle, p, e.shiftKey).map((r) => [
+            r.id,
+            detachFromStatic(r, resizingIds),
+          ]),
         );
         setElements(els.map((el) => resized.get(el.id) ?? el));
         return;
@@ -619,6 +689,35 @@ export default function App() {
         it.last = p;
         return;
       }
+      case "point": {
+        setElements(
+          els.map((el) => {
+            if (el.id !== it.id || !el.points) return el;
+            const pts = el.points.map(([px, py]) => [el.x + px, el.y + py] as Point);
+            const other = pts[it.index === 0 ? pts.length - 1 : 0];
+            let target: Point = p;
+            if (e.shiftKey) {
+              const [sx, sy] = snapAngle(p[0] - other[0], p[1] - other[1]);
+              target = [other[0] + sx, other[1] + sy];
+            }
+            pts[it.index] = target;
+            const candidate = bindCandidate(target, el.id);
+            const otherBinding = it.index === 0 ? el.endBinding : el.startBinding;
+            const binding = candidate && candidate.id !== otherBinding ? candidate.id : null;
+            setBindTargetId(binding);
+            const [ox, oy] = pts[0];
+            return syncLinearSize({
+              ...el,
+              x: ox,
+              y: oy,
+              points: pts.map(([px, py]) => [px - ox, py - oy] as Point),
+              ...(it.index === 0 ? { startBinding: binding } : { endBinding: binding }),
+              version: el.version + 1,
+            });
+          }),
+        );
+        return;
+      }
     }
   };
 
@@ -635,13 +734,15 @@ export default function App() {
         updateHoverCursor(scenePoint(e));
         break;
       case "create": {
+        setBindTargetId(null);
         const el = els.find((x) => x.id === it.id);
         if (!el) break;
+        const up = scenePoint(e);
         const tiny =
           el.type === "freedraw"
             ? false
-            : isLinear(el)
-              ? Math.hypot(el.width, el.height) < 3
+            : isConnector(el)
+              ? Math.hypot(up[0] - it.origin[0], up[1] - it.origin[1]) < 3
               : el.width < 3 && el.height < 3;
         if (tiny) {
           setElements(els.filter((x) => x.id !== it.id));
@@ -667,6 +768,10 @@ export default function App() {
       case "marquee":
         setMarquee(null);
         break;
+      case "point":
+        setBindTargetId(null);
+        if (before && before !== els) pushHistory(before);
+        break;
       case "move":
       case "resize":
         if (before && before !== els) pushHistory(before);
@@ -678,8 +783,12 @@ export default function App() {
     if (tool !== "select" && tool !== "text") return;
     const p = scenePoint(e);
     const hit = getElementAt(elementsRef.current, p, tolerance());
+    // double-clicking inside a shape (even an unfilled one) edits its label
+    const container = hit && isContainer(hit) ? hit : getBindableAt(elementsRef.current, p, 0);
     if (hit?.type === "text") {
       startTextEditing(hit, false);
+    } else if (container && isContainer(container)) {
+      startTextEditing(container, false);
     } else if (!hit) {
       const el = newElement("text", p[0], p[1] - (style.fontSize * LINE_HEIGHT) / 2);
       Object.assign(el, measureText("", el.fontSize));
@@ -768,6 +877,7 @@ export default function App() {
           next.backgroundColor = "transparent";
           if (patch.fontSize) Object.assign(next, measureText(el.text ?? "", patch.fontSize));
         }
+        if (isContainer(el) && el.text && patch.fontSize) return applyLabel(next, el.text);
         return next;
       }),
     );
@@ -776,7 +886,9 @@ export default function App() {
   const nudge = (dx: number, dy: number) => {
     const sel = selectedRef.current;
     if (!sel.size) return;
-    commit(elementsRef.current.map((el) => (sel.has(el.id) ? translateElement(el, dx, dy) : el)));
+    commit(
+      elementsRef.current.map((el) => (sel.has(el.id) ? translateElement(detachFromStatic(el, sel), dx, dy) : el)),
+    );
   };
 
   const clearCanvas = () => {
@@ -823,8 +935,9 @@ export default function App() {
 
   // ---------- keyboard & clipboard ----------
 
-  const latest = useRef({ undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt });
-  latest.current = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt };
+  const editText = (el: SceneElement) => startTextEditing(el, false);
+  const latest = useRef({ undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText });
+  latest.current = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText };
 
   useEffect(() => {
     const isTyping = (t: EventTarget | null) =>
@@ -860,6 +973,14 @@ export default function App() {
       if (key === "delete" || key === "backspace") { e.preventDefault(); a.deleteSelected(); return; }
       if (key === "escape") { setSelected(new Set()); setMenuOpen(false); setHelpOpen(false); a.selectTool("select"); return; }
       if (key === "?" ) { setHelpOpen((v) => !v); return; }
+      if (key === "enter") {
+        const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
+        if (sel.length === 1 && (sel[0].type === "text" || isContainer(sel[0]))) {
+          e.preventDefault();
+          a.editText(sel[0]);
+        }
+        return;
+      }
       if (e.shiftKey && key === "!") { a.zoomToFit(); return; }
       const step = e.shiftKey ? 10 : 1;
       if (key === "arrowleft") { e.preventDefault(); a.nudge(-step, 0); return; }
@@ -905,6 +1026,38 @@ export default function App() {
   // ---------- render ----------
 
   const editingEl = editingId ? elements.find((e) => e.id === editingId) : null;
+
+  /** Positions the text editor over free text, or centred inside a shape for labels. */
+  const textEditorStyle = (el: SceneElement): React.CSSProperties => {
+    const base: React.CSSProperties = {
+      font: fontString(el.fontSize * viewport.zoom),
+      lineHeight: LINE_HEIGHT,
+      color: el.strokeColor,
+      opacity: el.opacity / 100,
+    };
+    if (isContainer(el)) {
+      const box = getLabelBox(el);
+      const [left, top] = sceneToScreen(box.cx - box.maxWidth / 2, box.cy - box.height / 2, viewport);
+      return {
+        ...base,
+        left,
+        top,
+        width: box.maxWidth * viewport.zoom,
+        height: box.height * viewport.zoom,
+        textAlign: "center",
+        whiteSpace: "pre-wrap",
+        overflowWrap: "anywhere",
+      };
+    }
+    const [left, top] = sceneToScreen(el.x, el.y, viewport);
+    return {
+      ...base,
+      left,
+      top,
+      width: (el.width + el.fontSize) * viewport.zoom,
+      height: el.height * viewport.zoom,
+    };
+  };
   const showPanel = selectedElements.length > 0 || !["select", "hand", "eraser"].includes(tool);
   const panelTypes: ElementType[] = selectedElements.length
     ? [...new Set(selectedElements.map((e) => e.type))]
@@ -931,24 +1084,17 @@ export default function App() {
           className="text-editor"
           value={editingEl.text ?? ""}
           spellCheck={false}
-          wrap="off"
-          style={{
-            left: sceneToScreen(editingEl.x, editingEl.y, viewport)[0],
-            top: sceneToScreen(editingEl.x, editingEl.y, viewport)[1],
-            font: fontString(editingEl.fontSize * viewport.zoom),
-            lineHeight: LINE_HEIGHT,
-            color: editingEl.strokeColor,
-            opacity: editingEl.opacity / 100,
-            width: (editingEl.width + editingEl.fontSize) * viewport.zoom,
-            height: editingEl.height * viewport.zoom,
-          }}
+          wrap={isContainer(editingEl) ? "soft" : "off"}
+          style={textEditorStyle(editingEl)}
           onChange={(e) => {
             const text = e.target.value;
             setElements(
               elementsRef.current.map((el) =>
-                el.id === editingEl.id
-                  ? { ...el, text, ...measureText(text, el.fontSize), version: el.version + 1 }
-                  : el,
+                el.id !== editingEl.id
+                  ? el
+                  : isContainer(el)
+                    ? applyLabel(el, text)
+                    : { ...el, text, ...measureText(text, el.fontSize), version: el.version + 1 },
               ),
             );
           }}
@@ -1043,6 +1189,10 @@ export default function App() {
       {showPanel && (
         <PropertiesPanel
           types={panelTypes}
+          showFontSize={
+            tool === "text" ||
+            selectedElements.some((el) => el.type === "text" || (isContainer(el) && !!el.text))
+          }
           style={selectedElements[0] ?? style}
           hasSelection={selectedElements.length > 0}
           onChange={changeStyle}

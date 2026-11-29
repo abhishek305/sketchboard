@@ -10,7 +10,9 @@ import {
   getCommonBounds,
   getElementBounds,
   getHandles,
-  isLinear,
+  getLabelBox,
+  isConnector,
+  isContainer,
 } from "./geometry";
 
 const generator: RoughGenerator = rough.generator();
@@ -131,11 +133,24 @@ const drawText = (ctx: CanvasRenderingContext2D, el: SceneElement) => {
   lines.forEach((line, i) => ctx.fillText(line, 0, i * lh + offset));
 };
 
+const drawLabel = (ctx: CanvasRenderingContext2D, el: SceneElement) => {
+  const { lines, height } = getLabelBox(el);
+  ctx.fillStyle = el.strokeColor;
+  ctx.font = fontString(el.fontSize);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  const lh = el.fontSize * LINE_HEIGHT;
+  const offset = (lh - el.fontSize) / 2;
+  const top = el.height / 2 - height / 2;
+  lines.forEach((line, i) => ctx.fillText(line, el.width / 2, top + i * lh + offset));
+};
+
 export const drawElement = (
   ctx: CanvasRenderingContext2D,
   rc: ReturnType<typeof rough.canvas>,
   el: SceneElement,
   alpha = 1,
+  skipLabel = false,
 ) => {
   ctx.save();
   ctx.globalAlpha = (el.opacity / 100) * alpha;
@@ -143,6 +158,7 @@ export const drawElement = (
   if (el.type === "freedraw") drawFreedraw(ctx, el);
   else if (el.type === "text") drawText(ctx, el);
   else for (const d of getDrawables(el)) rc.draw(d);
+  if (isContainer(el) && el.text && !skipLabel) drawLabel(ctx, el);
   ctx.restore();
 };
 
@@ -174,6 +190,8 @@ export interface RenderState {
   erasingIds: Set<string>;
   showGrid: boolean;
   hideHandles: boolean;
+  /** Shape highlighted because an arrow end will attach to it. */
+  bindTargetId: string | null;
 }
 
 export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
@@ -193,11 +211,25 @@ export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
   const rc = rough.canvas(canvas);
   const viewBounds: Bounds = { x1: -vp.scrollX, y1: -vp.scrollY, x2: -vp.scrollX + w / vp.zoom, y2: -vp.scrollY + h / vp.zoom };
   for (const el of state.elements) {
-    if (el.id === state.editingId) continue;
+    const editing = el.id === state.editingId;
+    if (editing && el.type === "text") continue;
     const b = getElementBounds(el);
     const m = 50;
     if (b.x2 < viewBounds.x1 - m || b.x1 > viewBounds.x2 + m || b.y2 < viewBounds.y1 - m || b.y1 > viewBounds.y2 + m) continue;
-    drawElement(ctx, rc, el, state.erasingIds.has(el.id) ? 0.25 : 1);
+    drawElement(ctx, rc, el, state.erasingIds.has(el.id) ? 0.25 : 1, editing);
+  }
+
+  const bindTarget = state.bindTargetId ? state.elements.find((e) => e.id === state.bindTargetId) : null;
+  if (bindTarget) {
+    const b = getElementBounds(bindTarget);
+    const m = 6 / vp.zoom;
+    ctx.save();
+    ctx.strokeStyle = "rgba(105, 101, 219, 0.55)";
+    ctx.lineWidth = 4 / vp.zoom;
+    ctx.beginPath();
+    ctx.roundRect(b.x1 - m, b.y1 - m, b.x2 - b.x1 + m * 2, b.y2 - b.y1 + m * 2, 8 / vp.zoom);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // ----- selection overlay -----
@@ -218,7 +250,20 @@ export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
   }
 
   const common = getCommonBounds(selected);
-  if (common && !state.hideHandles) {
+  const singleConnector = selected.length === 1 && isConnector(selected[0]);
+  if (singleConnector && !state.hideHandles) {
+    // lines and arrows are edited by dragging their end points
+    const el = selected[0];
+    ctx.fillStyle = "#ffffff";
+    for (const [i, [px, py]] of (el.points ?? []).entries()) {
+      const bound = i === 0 ? el.startBinding : i === (el.points ?? []).length - 1 ? el.endBinding : null;
+      ctx.beginPath();
+      ctx.arc(el.x + px, el.y + py, 5 / vp.zoom, 0, Math.PI * 2);
+      ctx.fillStyle = bound ? SELECTION_COLOR : "#ffffff";
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (common && !state.hideHandles) {
     ctx.strokeRect(common.x1 - pad, common.y1 - pad, common.x2 - common.x1 + pad * 2, common.y2 - common.y1 + pad * 2);
     const handles = getHandles(common, vp.zoom);
     const small = (common.x2 - common.x1) * vp.zoom < 40 || (common.y2 - common.y1) * vp.zoom < 40;
@@ -230,16 +275,6 @@ export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
       ctx.roundRect(hx - hs / 2, hy - hs / 2, hs, hs, 2 / vp.zoom);
       ctx.fill();
       ctx.stroke();
-    }
-    // endpoints for a single line/arrow make it obvious what's selected
-    if (selected.length === 1 && isLinear(selected[0]) && selected[0].type !== "freedraw") {
-      const el = selected[0];
-      for (const [px, py] of el.points ?? []) {
-        ctx.beginPath();
-        ctx.arc(el.x + px, el.y + py, 4 / vp.zoom, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
     }
   }
 

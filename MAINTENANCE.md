@@ -15,8 +15,8 @@ Ranked by user value against effort. Build from the top unless a bug or security
 
 ### Tier 1: foundations everything else needs
 
-1. **Arrows that bind to shapes.** Arrow ends attach to a shape's edge and follow it when the shape moves or resizes. Flowcharts and mind maps both depend on this.
-2. **Text inside shapes.** Double-click a rectangle, diamond or ellipse to type a centred label that wraps and moves with the shape.
+1. ~~**Arrows that bind to shapes.**~~ Shipped 2026-11-29. Arrow ends attach to a shape's edge and follow it when the shape moves or resizes. Flowcharts and mind maps both depend on this.
+2. ~~**Text inside shapes.**~~ Shipped 2026-11-29. Double-click a rectangle, diamond or ellipse to type a centred label that wraps and moves with the shape.
 3. **Elbow and curved arrows.** Right-angle routing, as in a tidy flowchart, plus smooth curves, with draggable midpoints.
 4. **Grouping, alignment and distribution.** Ctrl+G to group; align left, centre or right and distribute evenly from the properties panel.
 5. **Snapping and smart guides** to other shapes' edges and centres, plus snap-to-grid.
@@ -63,3 +63,11 @@ Ranked by user value against effort. Build from the top unless a bug or security
 - Deployed to Vercel at https://sketchboard-eight.vercel.app.
 - Research: Whimsical's strengths are speed of structured diagrams (flowchart quick-add, keyboard mind maps), a wireframe component kit, templates, and AI generation from text. Excalidraw users value simplicity and that it's free. Plan: get the Tier 1 foundations in, then Whimsical-style modes on the same canvas.
 - Next: Tier 1 items 1 and 2 (bound arrows, text inside shapes).
+
+### 2026-11-29: bound arrows and shape labels
+
+- Shipped: arrows and lines attach to rectangles, diamonds, ellipses and text. Ends route to the outline, aimed at the other shape's centre, and follow moves, resizes and label growth. Selected arrows show end-point handles that can be dragged to re-attach or detach. Moving an arrow on its own detaches it. Copies keep their attachments only when the target shape is copied too, and deleting a shape leaves its arrows free.
+- Shipped: centred, wrapping labels inside rectangles, diamonds and ellipses (double-click or Enter). The shape grows to fit and font size applies.
+- Data: new optional fields `startBinding`, `endBinding`, and `text` on shapes. Older drawings load unchanged.
+- Known gaps: arrows aim centre-to-centre, so there's no fixed attachment point yet; there are no labels on arrows yet.
+- Next: Tier 1 item 3 (elbow and curved arrows), then item 7 (flowchart quick-add), which builds directly on bindings.

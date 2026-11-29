@@ -94,6 +94,7 @@ const fill = (kind: FillStyle) => (
 
 interface Props {
   types: ElementType[];
+  showFontSize: boolean;
   style: StyleProps;
   hasSelection: boolean;
   onChange: (patch: Partial<StyleProps>) => void;
@@ -102,7 +103,7 @@ interface Props {
   onDelete: () => void;
 }
 
-export function PropertiesPanel({ types, style, hasSelection, onChange, onReorder, onDuplicate, onDelete }: Props) {
+export function PropertiesPanel({ types, showFontSize, style, hasSelection, onChange, onReorder, onDuplicate, onDelete }: Props) {
   const has = (...t: ElementType[]) => types.some((x) => t.includes(x));
   const shapes = has("rectangle", "diamond", "ellipse");
   const strokes = has("rectangle", "diamond", "ellipse", "line", "arrow", "freedraw");
@@ -176,7 +177,7 @@ export function PropertiesPanel({ types, style, hasSelection, onChange, onReorde
         </Section>
       )}
 
-      {has("text") && (
+      {showFontSize && (
         <Section title="Font size">
           <Choice<number>
             value={style.fontSize}

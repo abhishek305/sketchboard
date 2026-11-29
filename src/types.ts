@@ -34,7 +34,11 @@ export interface SceneElement extends StyleProps {
   height: number;
   /** Points relative to (x, y). Used by line, arrow and freedraw. */
   points?: Point[];
+  /** Free text for text elements; the centred label for rectangles, diamonds and ellipses. */
   text?: string;
+  /** For lines and arrows: the shape each end is attached to. */
+  startBinding?: string | null;
+  endBinding?: string | null;
   seed: number;
   version: number;
 }

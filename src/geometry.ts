@@ -8,6 +8,16 @@ export const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
 export const isLinear = (el: SceneElement) =>
   el.type === "line" || el.type === "arrow" || el.type === "freedraw";
 
+/** Shapes that can hold a centred text label. */
+export const isContainer = (el: SceneElement) =>
+  el.type === "rectangle" || el.type === "diamond" || el.type === "ellipse";
+
+/** Lines and arrows, whose ends can attach to shapes. */
+export const isConnector = (el: SceneElement) => el.type === "line" || el.type === "arrow";
+
+/** Elements an arrow end can attach to. */
+export const isBindable = (el: SceneElement) => isContainer(el) || el.type === "text";
+
 // ---------- coordinates ----------
 
 export const screenToScene = (sx: number, sy: number, vp: Viewport): Point => [
@@ -101,7 +111,7 @@ const pointInPolygon = (p: Point, poly: Point[]) => {
 };
 
 export const hitTest = (el: SceneElement, p: Point, tolerance: number): boolean => {
-  const filled = el.backgroundColor !== "transparent";
+  const filled = el.backgroundColor !== "transparent" || (isContainer(el) && !!el.text);
   const tol = tolerance + el.strokeWidth / 2;
   const { x, y, width: w, height: h } = el;
 
@@ -260,4 +270,162 @@ export const snapAngle = (dx: number, dy: number): Point => {
   const step = Math.PI / 12; // 15°
   const angle = Math.round(Math.atan2(dy, dx) / step) * step;
   return [Math.cos(angle) * len, Math.sin(angle) * len];
+};
+
+// ---------- labels inside shapes ----------
+
+const LABEL_PADDING = 10;
+
+/** Wraps text to a maximum width, breaking long words if needed. */
+export const wrapText = (text: string, fontSize: number, maxWidth: number): string[] => {
+  if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+  const ctx = measureCtx!;
+  ctx.font = fontString(fontSize);
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const word of para.split(/(\s+)/)) {
+      const candidate = line + word;
+      if (ctx.measureText(candidate).width <= maxWidth || !line.trim()) {
+        // a single word wider than the box gets split by characters
+        if (ctx.measureText(candidate).width > maxWidth && !line.trim()) {
+          let chunk = "";
+          for (const ch of candidate) {
+            if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
+              out.push(chunk);
+              chunk = "";
+            }
+            chunk += ch;
+          }
+          line = chunk;
+        } else {
+          line = candidate;
+        }
+      } else {
+        out.push(line.trimEnd());
+        line = word.trimStart();
+      }
+    }
+    out.push(line.trimEnd());
+  }
+  return out;
+};
+
+/** The box a label is laid out in, in scene coordinates. */
+export const getLabelBox = (el: SceneElement) => {
+  const ratio = el.type === "ellipse" ? Math.SQRT1_2 : el.type === "diamond" ? 0.5 : 1;
+  const maxWidth = Math.max(el.fontSize, el.width * ratio - LABEL_PADDING * 2);
+  const lines = wrapText(el.text ?? "", el.fontSize, maxWidth);
+  const height = Math.max(1, lines.length) * el.fontSize * LINE_HEIGHT;
+  return { cx: el.x + el.width / 2, cy: el.y + el.height / 2, maxWidth, lines, height };
+};
+
+/** Sets a shape's label and grows the shape (around its centre) if the text no longer fits. */
+export const applyLabel = (el: SceneElement, text: string): SceneElement => {
+  const next = { ...el, text, version: el.version + 1 };
+  const { height } = getLabelBox(next);
+  const ratio = el.type === "ellipse" ? Math.SQRT2 : el.type === "diamond" ? 2 : 1;
+  const needed = height * ratio + LABEL_PADDING * 2;
+  if (needed > next.height) {
+    next.y -= (needed - next.height) / 2;
+    next.height = needed;
+  }
+  return next;
+};
+
+// ---------- arrow bindings ----------
+
+/** Topmost shape whose area contains the point (within a margin), for attaching arrows. */
+export const getBindableAt = (
+  elements: SceneElement[],
+  p: Point,
+  margin: number,
+  excludeId?: string,
+): SceneElement | null => {
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const el = elements[i];
+    if (el.id === excludeId || !isBindable(el)) continue;
+    const { x, y, width: w, height: h } = el;
+    if (w < 1 || h < 1) continue;
+    let inside: boolean;
+    if (el.type === "ellipse") {
+      const nx = (p[0] - (x + w / 2)) / (w / 2 + margin);
+      const ny = (p[1] - (y + h / 2)) / (h / 2 + margin);
+      inside = nx * nx + ny * ny <= 1;
+    } else if (el.type === "diamond") {
+      const dx = Math.abs(p[0] - (x + w / 2)) / (w / 2 + margin);
+      const dy = Math.abs(p[1] - (y + h / 2)) / (h / 2 + margin);
+      inside = dx + dy <= 1;
+    } else {
+      inside = p[0] >= x - margin && p[0] <= x + w + margin && p[1] >= y - margin && p[1] <= y + h + margin;
+    }
+    if (inside) return el;
+  }
+  return null;
+};
+
+const centerOf = (el: SceneElement): Point => [el.x + el.width / 2, el.y + el.height / 2];
+
+/** Where a ray from the shape's centre towards `toward` leaves its outline, pushed out by `gap`. */
+export const outlinePoint = (el: SceneElement, toward: Point, gap: number): Point => {
+  const [cx, cy] = centerOf(el);
+  const dx = toward[0] - cx;
+  const dy = toward[1] - cy;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.001) return [cx, cy];
+  const hw = Math.max(el.width / 2, 0.5);
+  const hh = Math.max(el.height / 2, 0.5);
+  let t: number;
+  if (el.type === "ellipse") t = 1 / Math.hypot(dx / hw, dy / hh);
+  else if (el.type === "diamond") t = 1 / (Math.abs(dx) / hw + Math.abs(dy) / hh);
+  else t = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
+  return [cx + dx * t + (dx / len) * gap, cy + dy * t + (dy / len) * gap];
+};
+
+/**
+ * Re-routes every bound line/arrow so its ends sit on the outline of the shapes they
+ * are attached to, and drops bindings to shapes that no longer exist.
+ * Returns the same array when nothing changed.
+ */
+export const updateBindings = (elements: SceneElement[]): SceneElement[] => {
+  if (!elements.some((e) => e.startBinding || e.endBinding)) return elements;
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  let changed = false;
+  const next = elements.map((el) => {
+    if (!isConnector(el) || (!el.startBinding && !el.endBinding) || !el.points || el.points.length < 2) return el;
+    const start = el.startBinding ? byId.get(el.startBinding) : undefined;
+    const end = el.endBinding ? byId.get(el.endBinding) : undefined;
+    const pts = el.points;
+    const absStart: Point = [el.x + pts[0][0], el.y + pts[0][1]];
+    const absEnd: Point = [el.x + pts[pts.length - 1][0], el.y + pts[pts.length - 1][1]];
+    const gap = 4 + el.strokeWidth;
+    const s = start ? outlinePoint(start, end ? centerOf(end) : absEnd, gap) : absStart;
+    const e = end ? outlinePoint(end, start ? centerOf(start) : absStart, gap) : absEnd;
+    const staleBinding = (!!el.startBinding && !start) || (!!el.endBinding && !end);
+    const moved =
+      Math.abs(s[0] - absStart[0]) > 0.01 || Math.abs(s[1] - absStart[1]) > 0.01 ||
+      Math.abs(e[0] - absEnd[0]) > 0.01 || Math.abs(e[1] - absEnd[1]) > 0.01;
+    if (!moved && !staleBinding) return el;
+    changed = true;
+    const middle = pts.slice(1, -1).map(([px, py]) => [el.x + px - s[0], el.y + py - s[1]] as Point);
+    return syncLinearSize({
+      ...el,
+      x: s[0],
+      y: s[1],
+      points: [[0, 0], ...middle, [e[0] - s[0], e[1] - s[1]]],
+      startBinding: start ? el.startBinding : null,
+      endBinding: end ? el.endBinding : null,
+      version: el.version + 1,
+    });
+  });
+  return changed ? next : elements;
+};
+
+/** Detaches the ends of a connector whose shapes are not moving along with it. */
+export const detachFromStatic = (el: SceneElement, movingIds: Set<string>): SceneElement => {
+  if (!isConnector(el)) return el;
+  const startBinding = el.startBinding && movingIds.has(el.startBinding) ? el.startBinding : null;
+  const endBinding = el.endBinding && movingIds.has(el.endBinding) ? el.endBinding : null;
+  if (startBinding === (el.startBinding ?? null) && endBinding === (el.endBinding ?? null)) return el;
+  return { ...el, startBinding, endBinding };
 };

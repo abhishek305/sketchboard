@@ -26,7 +26,7 @@
 html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(--bg); overscroll-behavior: none; }
 button { font: inherit; color: inherit; }
 
-.app { position: fixed; inset: 0; }
+.app { position: fixed; inset: 0; user-select: none; -webkit-user-select: none; }
 .scene { position: absolute; inset: 0; touch-action: none; display: block; }
 .theme-dark .scene, .theme-dark .text-editor { filter: invert(93%) hue-rotate(180deg); }
 
