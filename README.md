@@ -13,21 +13,41 @@ Inspired by [Excalidraw](https://excalidraw.com) and built from scratch with Rea
 - **Files:** autosave to localStorage, save/open `.sketchboard.json`, export PNG (whole scene or selection)
 - **Dark mode** and keyboard shortcuts for everything (press `?` in the app)
 
-## Getting started
+## Using Sketchboard
+
+1. **Pick a tool** from the top toolbar, or press its key (`R` rectangle, `D` diamond, `O` ellipse, `A` arrow, `L` line, `P` draw, `T` text, `E` eraser, `V` select, `H` hand).
+2. **Click and drag** on the canvas to draw. Hold `Shift` for squares, circles and 15° angle snapping.
+3. **Style it** in the left panel: colours, fill, stroke width/style, sloppiness, font size and opacity. Changes apply to the selection and become the default for new shapes.
+4. **Select and edit** with `V`: click a shape, drag a box to select several, drag to move, pull the handles to resize, `Alt` + drag to duplicate. Double-click text to edit it.
+5. **Move around**: scroll to pan, `Ctrl/⌘` + scroll to zoom, `Space` + drag to pan, `Shift` + `1` to fit everything on screen.
+6. **Keep your work**: everything autosaves in your browser. Use **Menu → Save to file** to download a `.sketchboard.json` you can reopen later with **Menu → Open**, or **Export image** for a PNG.
+
+Press `?` in the app for the full shortcut list.
+
+> Drawings are stored in your browser's local storage. Clearing site data or switching browsers/devices will not carry them over, so save to a file for anything important.
+
+## Running locally
+
+Requirements: Node.js 20+ and npm.
 
 ```bash
+git clone https://github.com/<your-username>/sketchboard.git
+cd sketchboard
 npm install
-npm run dev
+npm run dev        # http://localhost:5173
 ```
 
-Then open http://localhost:5173.
-
-Build for production:
+Other scripts:
 
 ```bash
-npm run build
-npm run preview
+npm run build      # type-check and build to dist/
+npm run preview    # serve the production build
+npm run lint       # lint with oxlint
 ```
+
+## Deploying
+
+Sketchboard is a static site, so any static host works. On Vercel, import the repo and keep the defaults (framework **Vite**, build `npm run build`, output `dist`).
 
 ## Project structure
 
@@ -42,7 +62,9 @@ npm run preview
 
 ## Contributing
 
-Issues and pull requests are welcome. Ideas for what to build next: elbow/curved arrows with bindings, images, live collaboration, SVG export, shape libraries.
+Contributions of all sizes are welcome: bug reports, docs fixes, new tools, performance work. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, then pick an issue labelled `good first issue` or open one to discuss your idea.
+
+**Roadmap ideas:** arrows that bind to shapes, curved and elbow arrows, image support, SVG export, shape libraries, shareable links, cloud sync per user, real-time collaboration.
 
 ## License
 
