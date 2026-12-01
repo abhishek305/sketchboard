@@ -18,8 +18,8 @@ Ranked by user value against effort. Build from the top unless a bug or security
 1. ~~**Arrows that bind to shapes.**~~ Shipped 2026-11-29. Arrow ends attach to a shape's edge and follow it when the shape moves or resizes. Flowcharts and mind maps both depend on this.
 2. ~~**Text inside shapes.**~~ Shipped 2026-11-29. Double-click a rectangle, diamond or ellipse to type a centred label that wraps and moves with the shape.
 3. **Elbow and curved arrows.** Elbow shipped 2026-11-29; curved still to do. Right-angle routing, as in a tidy flowchart, plus smooth curves, with draggable midpoints.
-4. **Grouping, alignment and distribution.** Ctrl+G to group; align left, centre or right and distribute evenly from the properties panel.
-5. **Snapping and smart guides** to other shapes' edges and centres, plus snap-to-grid.
+4. ~~**Grouping, alignment and distribution.**~~ Shipped 2026-12-01. Ctrl+G to group; align left, centre or right and distribute evenly from the properties panel.
+5. **Snapping and smart guides** to other shapes' edges and centres, plus snap-to-grid. Excalidraw is now extending its snapping to lines and arrows, so include connector end points from the start. **Next up.**
 6. **A "clean" style toggle** that switches between hand-drawn and crisp shapes, per element or for the whole board. This makes the same file work as a sketch or as a polished diagram.
 
 ### Tier 2: Whimsical-style structured modes
@@ -27,18 +27,18 @@ Ranked by user value against effort. Build from the top unless a bug or security
 7. ~~**Flowchart quick-add.**~~ Shipped 2026-11-29 (+ buttons, Ctrl/⌘ + arrows, Alt + arrows to navigate). Hover over a selected shape to show + handles on each side. Clicking one creates a connected copy in that direction with the arrow already bound. Tab adds a sibling, and arrow keys move between connected nodes. This is the core of Whimsical's flowchart speed.
 8. **Mind map mode.** Keyboard-first: Enter adds a sibling, Tab adds a child, branches lay themselves out automatically and get coloured per branch, and nodes can collapse and expand. Mind maps are stored as normal elements plus parent links, so they stay editable on the free canvas.
 9. **Wireframe kit.** A component library of buttons, inputs, checkboxes, toggles, dropdowns, cards, navbars, browser and phone frames, avatars, image placeholders, tables and icons, in a sketchy low-fidelity look. Drag them onto the canvas.
-10. **Sticky notes.** Coloured, auto-sizing text notes for brainstorming, with a quick way to grid-arrange a selection.
+10. **Sticky notes.** Coloured, auto-sizing text notes for brainstorming, with a quick way to grid-arrange a selection. Excalidraw+ shipped these in September 2026 (shortcut N, own palette, auto-fit text), so they're now expected. Promote to the next run.
 11. **Frames and boards.** Named frames to organise sections, export a frame on its own, and present frames as slides.
 12. **Templates gallery.** Ready-made user flow, sprint retro, system architecture, wireframe page and mind map templates. These are just bundled `.sketchboard.json` files.
-13. **Text to diagram, free and offline.** Paste Mermaid, or a simple indented outline, and get an editable flowchart, sequence diagram or mind map, parsed in the browser. It covers most of what "AI flowcharts" do with no API cost.
+13. **Text to diagram, free and offline.** tldraw shipped Mermaid-to-shapes in April 2026. Paste Mermaid, or a simple indented outline, and get an editable flowchart, sequence diagram or mind map, parsed in the browser. It covers most of what "AI flowcharts" do with no API cost.
 14. **Optional AI generation.** Off by default. A user can supply their own API key, stored only in their browser, to generate diagrams from a prompt. The project never pays for it and never sends keys anywhere else.
 
 ### Tier 3: polish and reach
 
 15. Images: paste, drop and upload, stored as data URLs or in IndexedDB.
-16. Export to SVG, copy as PNG to the clipboard, and export with a transparent background.
+16. Export to SVG, copy as PNG to the clipboard, and export with a transparent background. Low effort (Rough.js has an SVG renderer), high value for docs and slides. Good filler for a run.
 17. Shareable read-only links with client-side encryption (key in the URL fragment), with the blob stored on a free tier.
-18. Element and canvas locking, a minimap, presentation mode, laser pointer.
+18. Element and canvas locking, a minimap, presentation mode, laser pointer. Excalidraw+ invested heavily in presentations in Aug–Oct 2026 (spotlight, animation, presenter notes), so frames-as-slides (item 11) plus a laser pointer is the free answer.
 19. Touch and pen: pinch-zoom, palm rejection, pressure-sensitive freedraw.
 20. Accessibility: keyboard navigation across elements, screen-reader labels, high-contrast theme.
 21. Performance: spatial index for hit testing, and a cached bitmap for static elements so big scenes stay fast.
@@ -54,6 +54,9 @@ Ranked by user value against effort. Build from the top unless a bug or security
 
 - Freedraw strokes are smoothed but have no pressure or tapering yet.
 - Lines and arrows have only two points; multi-point editing isn't built yet.
+- No way to edit a single member of a group in place yet (Excalidraw uses double-click to enter a group). Ungroup, edit, regroup for now. Double-clicking a grouped shape still edits its label.
+- Lint has two pre-existing `react(refs)` warnings in `App.tsx` (refs read during render for `viewportRef`/`latest`). They're harmless but worth refactoring.
+- Major upgrades pending: none (npm 12 is available for the CLI only and doesn't affect the project).
 
 ## Log
 
@@ -80,3 +83,12 @@ Ranked by user value against effort. Build from the top unless a bug or security
 - Fixed before release: a CSS insertion briefly gave the dark-mode canvas the + button's styles. It was caught in testing and never deployed.
 - Known gaps: elbow routes don't avoid other shapes in their path; there are no curved arrows yet; quick-add always copies the source shape's type, with no choice of shape yet.
 - Next: Tier 1 item 4 (grouping, alignment, distribution) and item 6 (clean style toggle), then mind map mode (item 8).
+
+### 2026-12-01: weekly run (security hardening, grouping, alignment)
+
+- **Health:** `npm ci`, build and lint pass (lint: warnings only, no errors). `npm audit`: 0 vulnerabilities. `npm outdated`: only oxlint 1.95 → 1.96 (minor), applied. No major upgrades outstanding. No open GitHub issues.
+- **Security:** scenes from localStorage, opened files and the clipboard were only loosely checked (an id, a type string and a numeric x), and saved prefs were spread in unchecked. A file with an unknown type, non-array `points`, an object as `text` or `Infinity` coordinates could crash rendering, and because the bad scene was autosaved, the board stayed broken after reload. Fixed with `src/sanitize.ts`, which rebuilds every element from an allow-list: enums checked, numbers finite and clamped, colours limited to hex/named/rgb/hsl, so nothing like `url()` gets into CSS, string and array lengths capped, duplicate ids dropped and dangling bindings cleared. Prefs are validated the same way. Partly bad files now load the good elements and say how many were skipped. There's no HTML injection surface (text is drawn on canvas, and the editor is a React-controlled textarea). JSON.parse plus field copying rules out prototype pollution. The only third-party resource is Google Fonts.
+- **Research:** Excalidraw+ changelog for Jul–Oct 2026: Autoshape (sketch-to-clean-shape), sticky notes (N), bucket fill, a new export engine, and a big push on presentations (spotlight, animation, presenter notes). The core Excalidraw repo has a PR extending snapping to lines and arrows. tldraw: SDK 5.x, an offline desktop app with offline multiplayer, Mermaid-to-shapes (Apr 2026), and agent/MCP integrations. Roadmap re-ranked: snapping, sticky notes and SVG export move up; presentations via frames noted.
+- **Shipped:** input validation and migration layer (above). Grouping: Ctrl/⌘+G and Ctrl/⌘+Shift+G, nested groups, click or marquee selects the whole group, copies get fresh group ids, quick-add shapes don't inherit a group. Align (six modes) and distribute (horizontal and vertical) from a new Align section in the panel or Ctrl/⌘+Shift+Arrow and Alt+H/V. Groups count as one unit, and attached arrows follow their shapes. Data: new optional `groupIds` (innermost first). Older drawings load unchanged.
+- **Tests:** headless unit checks for the sanitizer (hostile and broken input) and the group, align and distribute maths. A Playwright run against `npm run preview` covered: an old-format scene loads with junk dropped, draw, text, move, resize, undo and redo, group, move group, ungroup, align top, distribute (equal gaps), duplicate gets its own group, save and reopen file with groups, hostile file sanitized with a toast, help dialog lists the new shortcuts, no console errors.
+- **Next:** snapping and smart guides (item 5), sticky notes (item 10), SVG export and copy-as-PNG (item 16), clean-style toggle (item 6). Then mind map mode.
