@@ -42,6 +42,8 @@ Open http://localhost:5173. The dev server reloads as you edit.
 | `src/geometry.ts` | Coordinate conversion, bounds, hit testing, resize math |
 | `src/PropertiesPanel.tsx` | Style controls for the current tool or selection |
 | `src/HelpDialog.tsx` | Keyboard shortcut reference |
+| `src/groups.ts` | Grouping, alignment and distribution |
+| `src/sanitize.ts` | Validates (and migrates) every scene loaded from storage, files or the clipboard |
 | `src/types.ts` | Element and style types, defaults |
 
 ### Adding a new shape or tool
@@ -57,6 +59,7 @@ Open http://localhost:5173. The dev server reloads as you edit.
 - TypeScript strict mode: no `any` unless there's no reasonable alternative.
 - Keep scene elements immutable: return a new object and bump `version` whenever an element changes, so the render cache stays correct.
 - Prefer small, pure helpers in `geometry.ts` over logic inside event handlers.
+- New element fields must be optional, and `src/sanitize.ts` must accept them (and migrate older data), so existing drawings keep loading.
 - Don't add dependencies without discussing it in the issue first.
 
 ## Reporting bugs

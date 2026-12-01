@@ -36,6 +36,9 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Attach arrow to a shape", ["Draw or drag its end onto the shape"]],
       ["Add connected shape (flowchart)", [`${MOD} Arrow`, "Click +"]],
       ["Jump to connected shape", ["Alt Arrow"]],
+      ["Group / ungroup", [`${MOD} G`, `${MOD} Shift G`]],
+      ["Align left / right / top / bottom", [`${MOD} Shift Arrow`]],
+      ["Distribute horizontally / vertically", ["Alt H", "Alt V"]],
     ],
   },
   {

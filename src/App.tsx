@@ -41,6 +41,17 @@ import { Icons } from "./icons";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { HelpDialog } from "./HelpDialog";
 import { sanitizeScene, sanitizeStyle } from "./sanitize";
+import type { AlignMode, DistributeMode } from "./groups";
+import {
+  alignSelection,
+  distributeSelection,
+  expandToGroups,
+  groupMembers,
+  groupSelection,
+  remapGroups,
+  selectionUnits,
+  ungroupSelection,
+} from "./groups";
 
 const STORAGE_KEY = "sketchboard:scene:v1";
 const PREFS_KEY = "sketchboard:prefs:v1";
@@ -132,7 +143,7 @@ const download = (blob: Blob, name: string) => {
 /** Copies elements with new ids; arrows stay attached only to shapes copied with them. */
 const cloneElements = (els: SceneElement[], dx: number, dy: number) => {
   const ids = new Map(els.map((e) => [e.id, randomId()]));
-  return els.map((e) => ({
+  return remapGroups(els.map((e) => ({
     ...e,
     id: ids.get(e.id)!,
     seed: randomSeed(),
@@ -142,8 +153,24 @@ const cloneElements = (els: SceneElement[], dx: number, dy: number) => {
     points: e.points?.map((p) => [...p] as Point),
     startBinding: e.startBinding ? ids.get(e.startBinding) ?? null : e.startBinding,
     endBinding: e.endBinding ? ids.get(e.endBinding) ?? null : e.endBinding,
-  }));
+  })));
 };
+
+type Direction = "up" | "down" | "left" | "right";
+const DIRECTION_KEYS: Record<string, Direction> = {
+  arrowup: "up",
+  arrowdown: "down",
+  arrowleft: "left",
+  arrowright: "right",
+};
+
+const ALIGN_KEYS: Record<string, AlignMode> = {
+  arrowup: "top",
+  arrowdown: "bottom",
+  arrowleft: "left",
+  arrowright: "right",
+};
+
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -492,12 +519,17 @@ export default function App() {
         const hit = getElementAt(els, p, tolerance());
         let sel = selectedRef.current;
         if (hit) {
+          // grouped elements are picked up together with the rest of their group
+          const members = groupMembers(els, hit);
           if (e.shiftKey) {
             sel = new Set(sel);
-            if (sel.has(hit.id)) sel.delete(hit.id);
-            else sel.add(hit.id);
+            const remove = sel.has(hit.id);
+            for (const id of members) {
+              if (remove) sel.delete(id);
+              else sel.add(id);
+            }
           } else if (!sel.has(hit.id)) {
-            sel = new Set([hit.id]);
+            sel = new Set(members);
           }
           setSelected(sel);
           if (sel.has(hit.id)) {
@@ -685,7 +717,7 @@ export default function App() {
         setMarquee(m);
         const next = new Set(it.base);
         for (const el of els) if (boundsContain(m, getElementBounds(el))) next.add(el.id);
-        setSelected(next);
+        setSelected(expandToGroups(els, next));
         return;
       }
       case "erase": {
@@ -812,14 +844,6 @@ export default function App() {
 
   // ---------- flowchart quick-add ----------
 
-  type Direction = "up" | "down" | "left" | "right";
-  const DIRECTION_KEYS: Record<string, Direction> = {
-    arrowup: "up",
-    arrowdown: "down",
-    arrowleft: "left",
-    arrowright: "right",
-  };
-
   /** The one selected shape that can grow a flowchart, if any. */
   const flowSource = () => {
     const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
@@ -860,6 +884,7 @@ export default function App() {
       x,
       y,
       text: undefined,
+      groupIds: undefined,
       version: 1,
     };
     const arrow: SceneElement = {
@@ -991,6 +1016,30 @@ export default function App() {
     );
   };
 
+  // ---------- grouping & alignment ----------
+
+  const groupSelected = () => {
+    const sel = selectedRef.current;
+    if (selectionUnits(elementsRef.current, sel).length < 2) return;
+    commit(groupSelection(elementsRef.current, sel));
+  };
+
+  const ungroupSelected = () => {
+    const sel = selectedRef.current;
+    if (!elementsRef.current.some((el) => sel.has(el.id) && el.groupIds?.length)) return;
+    commit(ungroupSelection(elementsRef.current, sel));
+  };
+
+  const align = (mode: AlignMode) => {
+    const next = alignSelection(elementsRef.current, selectedRef.current, mode);
+    if (next !== elementsRef.current) commit(next);
+  };
+
+  const distribute = (mode: DistributeMode) => {
+    const next = distributeSelection(elementsRef.current, selectedRef.current, mode);
+    if (next !== elementsRef.current) commit(next);
+  };
+
   const clearCanvas = () => {
     if (!elementsRef.current.length) return;
     if (!window.confirm("Clear the whole canvas? You can undo this.")) return;
@@ -1041,7 +1090,7 @@ export default function App() {
   // ---------- keyboard & clipboard ----------
 
   const editText = (el: SceneElement) => startTextEditing(el, false);
-  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource };
+  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute };
   const latest = useRef(actions);
   latest.current = actions;
 
@@ -1073,10 +1122,15 @@ export default function App() {
         else if (key === "0") { e.preventDefault(); a.zoomAt([window.innerWidth / 2, window.innerHeight / 2], 1); }
         else if (e.code === "BracketRight") { e.preventDefault(); a.reorder(e.shiftKey ? "front" : "forward"); }
         else if (e.code === "BracketLeft") { e.preventDefault(); a.reorder(e.shiftKey ? "back" : "backward"); }
+        else if (key === "g") { e.preventDefault(); if (e.shiftKey) a.ungroupSelected(); else a.groupSelected(); }
+        else if (e.shiftKey && ALIGN_KEYS[key]) { e.preventDefault(); a.align(ALIGN_KEYS[key]); }
         else if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.quickAdd(DIRECTION_KEYS[key]); }
         return;
       }
       if (e.altKey) {
+        // e.code, because Alt changes the typed character on macOS
+        if (e.code === "KeyH") { e.preventDefault(); a.distribute("horizontal"); return; }
+        if (e.code === "KeyV") { e.preventDefault(); a.distribute("vertical"); return; }
         if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.navigateFlow(DIRECTION_KEYS[key]); }
         return;
       }
@@ -1312,6 +1366,12 @@ export default function App() {
           hasSelection={selectedElements.length > 0}
           onChange={changeStyle}
           onReorder={reorder}
+          unitCount={selectionUnits(elements, selectedIds).length}
+          canUngroup={selectedElements.some((el) => !!el.groupIds?.length)}
+          onGroup={groupSelected}
+          onUngroup={ungroupSelected}
+          onAlign={align}
+          onDistribute={distribute}
           onDuplicate={duplicateSelected}
           onDelete={deleteSelected}
         />

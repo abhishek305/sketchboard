@@ -3,6 +3,7 @@ import type { Drawable, Options } from "roughjs/bin/core";
 import type { RoughGenerator } from "roughjs/bin/generator";
 import type { Bounds, Point, SceneElement, Viewport } from "./types";
 import { LINE_HEIGHT } from "./types";
+import { outerGroup } from "./groups";
 import {
   HANDLE_SIZE,
   SELECTION_PADDING,
@@ -240,13 +241,21 @@ export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
   ctx.strokeStyle = SELECTION_COLOR;
 
   if (selected.length > 1) {
-    ctx.save();
-    ctx.setLineDash([4 / vp.zoom, 4 / vp.zoom]);
+    // one dashed box per group, or per element when it isn't grouped
+    const units = new Map<string, SceneElement[]>();
     for (const el of selected) {
-      const b = getElementBounds(el);
-      ctx.strokeRect(b.x1 - pad / 2, b.y1 - pad / 2, b.x2 - b.x1 + pad, b.y2 - b.y1 + pad);
+      const key = outerGroup(el) ?? `#${el.id}`;
+      units.set(key, [...(units.get(key) ?? []), el]);
     }
-    ctx.restore();
+    if (units.size > 1) {
+      ctx.save();
+      ctx.setLineDash([4 / vp.zoom, 4 / vp.zoom]);
+      for (const unit of units.values()) {
+        const b = getCommonBounds(unit)!;
+        ctx.strokeRect(b.x1 - pad / 2, b.y1 - pad / 2, b.x2 - b.x1 + pad, b.y2 - b.y1 + pad);
+      }
+      ctx.restore();
+    }
   }
 
   const common = getCommonBounds(selected);

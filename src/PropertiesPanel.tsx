@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ArrowType, ElementType, FillStyle, StrokeStyle, StyleProps } from "./types";
 import { Icons } from "./icons";
+import type { AlignMode, DistributeMode } from "./groups";
 
 const STROKE_COLORS = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00", "#9c36b5"];
 const BG_COLORS = ["transparent", "#ffc9c9", "#b2f2bb", "#a5d8ff", "#ffec99", "#eebefa"];
@@ -92,6 +93,29 @@ const fill = (kind: FillStyle) => (
   </svg>
 );
 
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = isMac ? "⌘" : "Ctrl";
+
+const icon = (children: ReactNode) => (
+  <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+    {children}
+  </svg>
+);
+const ALIGN_OPTIONS: { mode: AlignMode; title: string; icon: ReactNode }[] = [
+  { mode: "left", title: `Align left — ${MOD} Shift ←`, icon: icon(<><path d="M3 2v16" /><rect x="6" y="5" width="10" height="3" rx="1" /><rect x="6" y="12" width="6" height="3" rx="1" /></>) },
+  { mode: "centerX", title: "Align centres horizontally", icon: icon(<><path d="M10 2v16" strokeDasharray="2 2" /><rect x="4" y="5" width="12" height="3" rx="1" /><rect x="6" y="12" width="8" height="3" rx="1" /></>) },
+  { mode: "right", title: `Align right — ${MOD} Shift →`, icon: icon(<><path d="M17 2v16" /><rect x="4" y="5" width="10" height="3" rx="1" /><rect x="8" y="12" width="6" height="3" rx="1" /></>) },
+  { mode: "top", title: `Align top — ${MOD} Shift ↑`, icon: icon(<><path d="M2 3h16" /><rect x="5" y="6" width="3" height="10" rx="1" /><rect x="12" y="6" width="3" height="6" rx="1" /></>) },
+  { mode: "centerY", title: "Align centres vertically", icon: icon(<><path d="M2 10h16" strokeDasharray="2 2" /><rect x="5" y="4" width="3" height="12" rx="1" /><rect x="12" y="6" width="3" height="8" rx="1" /></>) },
+  { mode: "bottom", title: `Align bottom — ${MOD} Shift ↓`, icon: icon(<><path d="M2 17h16" /><rect x="5" y="4" width="3" height="10" rx="1" /><rect x="12" y="8" width="3" height="6" rx="1" /></>) },
+];
+const DISTRIBUTE_OPTIONS: { mode: DistributeMode; title: string; icon: ReactNode }[] = [
+  { mode: "horizontal", title: "Distribute horizontally — Alt H", icon: icon(<><path d="M2 3v14M18 3v14" /><rect x="8" y="6" width="4" height="8" rx="1" /></>) },
+  { mode: "vertical", title: "Distribute vertically — Alt V", icon: icon(<><path d="M3 2h14M3 18h14" /><rect x="6" y="8" width="8" height="4" rx="1" /></>) },
+];
+const groupIcon = icon(<><rect x="2.5" y="2.5" width="15" height="15" rx="2" strokeDasharray="2.5 2" /><rect x="5.5" y="5.5" width="5" height="5" rx="1" /><rect x="10" y="10" width="4.5" height="4.5" rx="1" /></>);
+const ungroupIcon = icon(<><rect x="3" y="3" width="6" height="6" rx="1" /><rect x="11" y="11" width="6" height="6" rx="1" /></>);
+
 interface Props {
   types: ElementType[];
   showFontSize: boolean;
@@ -99,11 +123,33 @@ interface Props {
   hasSelection: boolean;
   onChange: (patch: Partial<StyleProps>) => void;
   onReorder: (mode: "front" | "forward" | "backward" | "back") => void;
+  /** Independent things selected: each group counts once. */
+  unitCount: number;
+  canUngroup: boolean;
+  onGroup: () => void;
+  onUngroup: () => void;
+  onAlign: (mode: AlignMode) => void;
+  onDistribute: (mode: DistributeMode) => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }
 
-export function PropertiesPanel({ types, showFontSize, style, hasSelection, onChange, onReorder, onDuplicate, onDelete }: Props) {
+export function PropertiesPanel({
+  types,
+  showFontSize,
+  style,
+  hasSelection,
+  onChange,
+  onReorder,
+  unitCount,
+  canUngroup,
+  onGroup,
+  onUngroup,
+  onAlign,
+  onDistribute,
+  onDuplicate,
+  onDelete,
+}: Props) {
   const has = (...t: ElementType[]) => types.some((x) => t.includes(x));
   const shapes = has("rectangle", "diamond", "ellipse");
   const strokes = has("rectangle", "diamond", "ellipse", "line", "arrow", "freedraw");
@@ -227,8 +273,29 @@ export function PropertiesPanel({ types, showFontSize, style, hasSelection, onCh
             <button className="choice" title="Bring forward — Ctrl ]" onClick={() => onReorder("forward")}>{Icons.forward}</button>
             <button className="choice" title="Bring to front — Ctrl Shift ]" onClick={() => onReorder("front")}>{Icons.toFront}</button>
           </Section>
+          {unitCount >= 2 && (
+            <Section title="Align">
+              {ALIGN_OPTIONS.map((o) => (
+                <button key={o.mode} className="choice" title={o.title} aria-label={o.title} onClick={() => onAlign(o.mode)}>
+                  {o.icon}
+                </button>
+              ))}
+              {unitCount >= 3 &&
+                DISTRIBUTE_OPTIONS.map((o) => (
+                  <button key={o.mode} className="choice" title={o.title} aria-label={o.title} onClick={() => onDistribute(o.mode)}>
+                    {o.icon}
+                  </button>
+                ))}
+            </Section>
+          )}
           <Section title="Actions">
             <button className="choice" title="Duplicate — Ctrl D" onClick={onDuplicate}>{Icons.copy}</button>
+            {unitCount >= 2 && (
+              <button className="choice" title={`Group — ${MOD} G`} aria-label="Group" onClick={onGroup}>{groupIcon}</button>
+            )}
+            {canUngroup && (
+              <button className="choice" title={`Ungroup — ${MOD} Shift G`} aria-label="Ungroup" onClick={onUngroup}>{ungroupIcon}</button>
+            )}
             <button className="choice danger" title="Delete — Delete" onClick={onDelete}>{Icons.trash}</button>
           </Section>
         </>
