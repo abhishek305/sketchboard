@@ -42,6 +42,8 @@ export interface SceneElement extends StyleProps {
   /** For lines and arrows: the shape each end is attached to. */
   startBinding?: string | null;
   endBinding?: string | null;
+  /** Groups this element belongs to, innermost first; the last id is the outermost group. */
+  groupIds?: string[];
   seed: number;
   version: number;
 }

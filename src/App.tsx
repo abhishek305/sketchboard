@@ -40,6 +40,7 @@ import { exportToPngBlob, renderScene } from "./renderer";
 import { Icons } from "./icons";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { HelpDialog } from "./HelpDialog";
+import { sanitizeScene, sanitizeStyle } from "./sanitize";
 
 const STORAGE_KEY = "sketchboard:scene:v1";
 const PREFS_KEY = "sketchboard:prefs:v1";
@@ -92,8 +93,7 @@ interface Prefs {
 const loadScene = (): SceneElement[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed) ? parsed : [];
+    return raw ? sanitizeScene(JSON.parse(raw)).elements : [];
   } catch {
     return [];
   }
@@ -107,15 +107,18 @@ const loadPrefs = (): Prefs => {
   };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    const saved: unknown = raw ? JSON.parse(raw) : null;
+    if (!saved || typeof saved !== "object") return fallback;
+    const { theme, showGrid, style } = saved as Record<string, unknown>;
+    return {
+      theme: theme === "dark" || theme === "light" ? theme : fallback.theme,
+      showGrid: typeof showGrid === "boolean" ? showGrid : fallback.showGrid,
+      style: style && typeof style === "object" ? sanitizeStyle(style as Record<string, unknown>) : fallback.style,
+    };
   } catch {
     return fallback;
   }
 };
-
-const isValidElement = (e: unknown): e is SceneElement =>
-  !!e && typeof e === "object" && typeof (e as SceneElement).id === "string" &&
-  typeof (e as SceneElement).type === "string" && typeof (e as SceneElement).x === "number";
 
 const download = (blob: Blob, name: string) => {
   const url = URL.createObjectURL(blob);
@@ -1005,12 +1008,17 @@ export default function App() {
   const openFile = async (file: File) => {
     try {
       const data = JSON.parse(await file.text());
-      const els = Array.isArray(data) ? data : data?.elements;
-      if (!Array.isArray(els) || !els.every(isValidElement)) throw new Error("bad file");
+      const raw = Array.isArray(data) ? data : data?.elements;
+      if (!Array.isArray(raw)) throw new Error("bad file");
+      const { elements: els, dropped } = sanitizeScene(raw);
+      if (!els.length && raw.length) throw new Error("bad file");
       commit(els);
       setSelected(new Set());
       setTimeout(zoomToFit);
-      showToast(`Loaded ${els.length} element${els.length === 1 ? "" : "s"}`);
+      showToast(
+        `Loaded ${els.length} element${els.length === 1 ? "" : "s"}` +
+          (dropped ? ` · skipped ${dropped} that couldn't be read` : ""),
+      );
     } catch {
       showToast("Couldn't open that file");
     }
@@ -1105,8 +1113,9 @@ export default function App() {
       e.preventDefault();
       try {
         const data = JSON.parse(text);
-        if (data?.type === CLIPBOARD_TYPE && Array.isArray(data.elements) && data.elements.every(isValidElement)) {
-          latest.current.pasteElements(data.elements);
+        if (data?.type === CLIPBOARD_TYPE && Array.isArray(data.elements)) {
+          const { elements } = sanitizeScene(data.elements);
+          if (elements.length) latest.current.pasteElements(elements);
           return;
         }
       } catch {
