@@ -52,6 +52,8 @@ import {
   selectionUnits,
   ungroupSelection,
 } from "./groups";
+import type { SnapContext, SnapLine } from "./snapping";
+import { createSnapContext, snapBox, snapPoint } from "./snapping";
 
 const STORAGE_KEY = "sketchboard:scene:v1";
 const PREFS_KEY = "sketchboard:prefs:v1";
@@ -98,6 +100,7 @@ type Interaction =
 interface Prefs {
   theme: "light" | "dark";
   showGrid: boolean;
+  snapToObjects: boolean;
   style: StyleProps;
 }
 
@@ -114,16 +117,18 @@ const loadPrefs = (): Prefs => {
   const fallback: Prefs = {
     theme: window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     showGrid: false,
+    snapToObjects: true,
     style: DEFAULT_STYLE,
   };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     const saved: unknown = raw ? JSON.parse(raw) : null;
     if (!saved || typeof saved !== "object") return fallback;
-    const { theme, showGrid, style } = saved as Record<string, unknown>;
+    const { theme, showGrid, snapToObjects, style } = saved as Record<string, unknown>;
     return {
       theme: theme === "dark" || theme === "light" ? theme : fallback.theme,
       showGrid: typeof showGrid === "boolean" ? showGrid : fallback.showGrid,
+      snapToObjects: typeof snapToObjects === "boolean" ? snapToObjects : fallback.snapToObjects,
       style: style && typeof style === "object" ? sanitizeStyle(style as Record<string, unknown>) : fallback.style,
     };
   } catch {
@@ -186,6 +191,8 @@ export default function App() {
   const [viewport, setViewport] = useState<Viewport>({ scrollX: 0, scrollY: 0, zoom: 1 });
   const [theme, setTheme] = useState<Prefs["theme"]>(initialPrefs.theme);
   const [showGrid, setShowGrid] = useState(initialPrefs.showGrid);
+  const [snapToObjects, setSnapToObjects] = useState(initialPrefs.snapToObjects);
+  const [snapLines, setSnapLines] = useState<SnapLine[]>([]);
   const [marquee, setMarquee] = useState<Bounds | null>(null);
   const [erasingIds, setErasingIds] = useState<Set<string>>(() => new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -209,6 +216,7 @@ export default function App() {
   const spaceDown = useRef(false);
   const lastPointer = useRef<Point>([window.innerWidth / 2, window.innerHeight / 2]);
   const clipboard = useRef<SceneElement[]>([]);
+  const snapCtx = useRef<SnapContext | null>(null);
 
   // ---------- state helpers ----------
 
@@ -281,11 +289,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, style }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, snapToObjects, style }));
     } catch {
       /* ignore */
     }
-  }, [theme, showGrid, style]);
+  }, [theme, showGrid, snapToObjects, style]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -339,10 +347,11 @@ export default function App() {
         showGrid,
         hideHandles: isInteracting && interaction.current.kind === "create",
         bindTargetId,
+        snapLines,
       }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [elements, selectedIds, viewport, marquee, editingId, erasingIds, showGrid, size, fontsReady, isInteracting, bindTargetId]);
+  }, [elements, selectedIds, viewport, marquee, editingId, erasingIds, showGrid, size, fontsReady, isInteracting, bindTargetId, snapLines]);
 
   // ---------- viewport ----------
 
@@ -480,6 +489,42 @@ export default function App() {
     return getBindableAt(els, p, 4 / viewportRef.current.zoom);
   };
 
+  // ---------- snapping ----------
+
+  /** Starts a snapping session for a drag that moves or reshapes `movingIds`. */
+  const beginSnap = (movingIds: Set<string>) => {
+    if (!snapToObjects && !showGrid) {
+      snapCtx.current = null;
+      return;
+    }
+    const vp = viewportRef.current;
+    const m = 200 / vp.zoom;
+    const view: Bounds = {
+      x1: -vp.scrollX - m,
+      y1: -vp.scrollY - m,
+      x2: -vp.scrollX + size.w / vp.zoom + m,
+      y2: -vp.scrollY + size.h / vp.zoom + m,
+    };
+    snapCtx.current = createSnapContext(snapToObjects ? elementsRef.current : [], movingIds, view, showGrid);
+  };
+
+  /** Snapping is skipped while Ctrl/⌘ is held. */
+  const activeSnap = (e: { ctrlKey: boolean; metaKey: boolean }) =>
+    e.ctrlKey || e.metaKey ? null : snapCtx.current;
+
+  const snapThreshold = () => 8 / viewportRef.current.zoom;
+
+  const snapP = (e: { ctrlKey: boolean; metaKey: boolean }, p: Point): Point => {
+    const ctx = activeSnap(e);
+    if (!ctx) {
+      setSnapLines([]);
+      return p;
+    }
+    const r = snapPoint(ctx, p, snapThreshold());
+    setSnapLines(r.guides);
+    return r.point;
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (editingId) {
       textareaRef.current?.blur();
@@ -507,12 +552,14 @@ export default function App() {
         const endpoint = getEndpointAt(selected, p);
         if (endpoint) {
           interaction.current = { kind: "point", id: endpoint.id, index: endpoint.index };
+          beginSnap(new Set([endpoint.id]));
           return;
         }
         if (bounds && !(selected.length === 1 && isConnector(selected[0]))) {
           const handle = getHandleAt(bounds, p, viewportRef.current.zoom);
           if (handle) {
             interaction.current = { kind: "resize", handle, bounds, originals: selected };
+            beginSnap(new Set(selected.map((s) => s.id)));
             return;
           }
         }
@@ -542,6 +589,7 @@ export default function App() {
               setSelected(new Set(copies.map((c) => c.id)));
             }
             interaction.current = { kind: "move", origin: p, originals };
+            beginSnap(new Set(originals.map((o) => o.id)));
           } else {
             interaction.current = { kind: "none" };
           }
@@ -550,6 +598,7 @@ export default function App() {
         // clicking inside the bounding box of a multi-selection drags it
         if (bounds && !e.shiftKey && selected.length > 1 && boundsContain(bounds, { x1: p[0], y1: p[1], x2: p[0], y2: p[1] })) {
           interaction.current = { kind: "move", origin: p, originals: selected };
+          beginSnap(new Set(selected.map((s) => s.id)));
           return;
         }
         const base = e.shiftKey ? new Set(sel) : new Set<string>();
@@ -572,13 +621,17 @@ export default function App() {
         return;
       }
       default: {
-        const el = newElement(tool, p[0], p[1]);
-        if (tool === "arrow" || tool === "line") {
-          el.startBinding = getBindableAt(els, p, 0)?.id ?? null;
+        let origin = p;
+        const startBinding = tool === "arrow" || tool === "line" ? getBindableAt(els, p, 0)?.id ?? null : null;
+        if (tool !== "freedraw") {
+          beginSnap(new Set());
+          if (!startBinding) origin = snapP(e, p);
         }
+        const el = newElement(tool, origin[0], origin[1]);
+        if (tool === "arrow" || tool === "line") el.startBinding = startBinding;
         setElements([...els, el]);
         setSelected(new Set());
-        interaction.current = { kind: "create", id: el.id, origin: p };
+        interaction.current = { kind: "create", id: el.id, origin };
       }
     }
   };
@@ -624,7 +677,7 @@ export default function App() {
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     lastPointer.current = [e.clientX, e.clientY];
-    const p = scenePoint(e);
+    let p = scenePoint(e);
     const it = interaction.current;
     const els = elementsRef.current;
 
@@ -643,6 +696,13 @@ export default function App() {
       }
       case "create": {
         const [ox, oy] = it.origin;
+        const creating = els.find((el) => el.id === it.id);
+        if (creating && creating.type !== "freedraw") {
+          // arrows that are about to attach don't snap: the attachment decides where they end
+          const attaching = isConnector(creating) && !e.shiftKey && bindCandidate(p, creating.id);
+          if (attaching || (isConnector(creating) && e.shiftKey)) setSnapLines([]);
+          else p = snapP(e, p);
+        }
         setElements(
           els.map((el) => {
             if (el.id !== it.id) return el;
@@ -687,8 +747,16 @@ export default function App() {
         return;
       }
       case "move": {
-        const dx = p[0] - it.origin[0];
-        const dy = p[1] - it.origin[1];
+        let dx = p[0] - it.origin[0];
+        let dy = p[1] - it.origin[1];
+        const ctx = activeSnap(e);
+        const ob = ctx ? getCommonBounds(it.originals) : null;
+        if (ctx && ob) {
+          const r = snapBox(ctx, { x1: ob.x1 + dx, y1: ob.y1 + dy, x2: ob.x2 + dx, y2: ob.y2 + dy }, snapThreshold());
+          dx += r.dx;
+          dy += r.dy;
+          setSnapLines(r.guides);
+        } else setSnapLines([]);
         const movingIds = new Set(it.originals.map((o) => o.id));
         const moved = new Map(
           it.originals.map((o) => [o.id, translateElement(detachFromStatic(o, movingIds), dx, dy)]),
@@ -697,6 +765,7 @@ export default function App() {
         return;
       }
       case "resize": {
+        p = snapP(e, p);
         const resizingIds = new Set(it.originals.map((o) => o.id));
         const resized = new Map(
           resizeElements(it.originals, it.bounds, it.handle, p, e.shiftKey).map((r) => [
@@ -736,8 +805,10 @@ export default function App() {
               const [sx, sy] = snapAngle(p[0] - other[0], p[1] - other[1]);
               target = [other[0] + sx, other[1] + sy];
             }
-            pts[it.index] = target;
             const candidate = bindCandidate(target, el.id);
+            if (!candidate && !e.shiftKey) target = snapP(e, target);
+            else setSnapLines([]);
+            pts[it.index] = target;
             const otherBinding = it.index === 0 ? el.endBinding : el.startBinding;
             const binding = candidate && candidate.id !== otherBinding ? candidate.id : null;
             setBindTargetId(binding);
@@ -761,6 +832,8 @@ export default function App() {
     const it = interaction.current;
     interaction.current = { kind: "none" };
     setIsInteracting(false);
+    snapCtx.current = null;
+    setSnapLines([]);
     const before = snapshot.current;
     snapshot.current = null;
     const els = elementsRef.current;
@@ -1081,6 +1154,11 @@ export default function App() {
     download(blob, "drawing.png");
   };
 
+  const toggleSnap = () => {
+    setSnapToObjects(!snapToObjects);
+    showToast(snapToObjects ? "Snapping off" : "Snapping on · hold Ctrl/⌘ to skip it");
+  };
+
   const selectTool = (t: Tool) => {
     setTool(t);
     if (t !== "select") setSelected(new Set());
@@ -1090,7 +1168,7 @@ export default function App() {
   // ---------- keyboard & clipboard ----------
 
   const editText = (el: SceneElement) => startTextEditing(el, false);
-  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute };
+  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, toggleSnap };
   const latest = useRef(actions);
   latest.current = actions;
 
@@ -1131,6 +1209,7 @@ export default function App() {
         // e.code, because Alt changes the typed character on macOS
         if (e.code === "KeyH") { e.preventDefault(); a.distribute("horizontal"); return; }
         if (e.code === "KeyV") { e.preventDefault(); a.distribute("vertical"); return; }
+        if (e.code === "KeyS") { e.preventDefault(); a.toggleSnap(); return; }
         if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.navigateFlow(DIRECTION_KEYS[key]); }
         return;
       }
@@ -1304,6 +1383,9 @@ export default function App() {
             </button>
             <button role="menuitem" onClick={() => setShowGrid((v) => !v)}>
               {Icons.grid} {showGrid ? "Hide grid" : "Show grid"}
+            </button>
+            <button role="menuitem" aria-pressed={snapToObjects} onClick={() => { toggleSnap(); setMenuOpen(false); }}>
+              {Icons.magnet} {snapToObjects ? "Turn off snapping" : "Turn on snapping"}
             </button>
             <button role="menuitem" onClick={() => { setHelpOpen(true); setMenuOpen(false); }}>
               {Icons.help} Help & shortcuts

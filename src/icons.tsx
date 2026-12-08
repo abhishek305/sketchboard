@@ -146,6 +146,11 @@ export const Icons = {
       <path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16" />
     </Svg>
   ),
+  magnet: (
+    <Svg>
+      <path d="M6 4v7a6 6 0 0012 0V4h-4v7a2 2 0 01-4 0V4zM6 8h4M14 8h4" />
+    </Svg>
+  ),
   help: (
     <Svg>
       <circle cx="12" cy="12" r="9" />

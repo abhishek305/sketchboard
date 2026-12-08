@@ -11,6 +11,7 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 - **Elbow arrows:** switch any arrow or line to right-angled routing in the style panel; quick-add connectors are elbow by default
 - **Labels in shapes:** double-click a rectangle, diamond or ellipse (or press Enter) to type a centred label that wraps, and the shape grows to fit
 - **Grouping & alignment:** `Ctrl/⌘ + G` groups a selection so it moves, resizes and copies as one (`Ctrl/⌘ + Shift + G` ungroups); align left, centre, right, top, middle or bottom and distribute evenly from the style panel or the keyboard
+- **Snapping & smart guides:** shapes snap to the edges and centres of nearby shapes while you move, resize or draw them, with orange guides showing what lines up; arrow and line ends snap too. With the grid on, things also snap to the grid. Hold `Ctrl/⌘` to place freely, or toggle snapping with `Alt + S`
 - **Editing:** select, marquee multi-select, move, resize from 8 handles (Shift keeps proportions), Alt+drag to duplicate, layer ordering, copy / cut / paste, undo / redo
 - **Canvas:** infinite pan & zoom (scroll, Ctrl/⌘ + scroll, Space + drag), optional grid, zoom-to-fit
 - **Files:** autosave to localStorage, save/open `.sketchboard.json`, export PNG (whole scene or selection). Opened files and pasted data are validated, and anything unreadable is skipped rather than breaking the board
@@ -24,8 +25,9 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 4. **Select and edit** with `V`: click a shape, drag a box to select several, drag to move, pull the handles to resize, `Alt` + drag to duplicate. Double-click text to edit it, or double-click a shape to give it a label.
 5. **Connect shapes**: draw an arrow (`A`) from one shape to another. Both ends attach and stay attached when you move things around. Select an arrow and drag either end to re-attach it. To build a flowchart fast, select a shape and click a **+** next to it (or press `Ctrl/⌘` + an arrow key): you get a connected shape, ready for its label.
 6. **Tidy up**: select a few things and press `Ctrl/⌘` + `G` to group them. With two or more selected, use the **Align** buttons in the left panel (or `Ctrl/⌘` + `Shift` + an arrow key) to line them up, and with three or more, distribute them evenly (`Alt` + `H` / `Alt` + `V`).
-7. **Move around**: scroll to pan, `Ctrl/⌘` + scroll to zoom, `Space` + drag to pan, `Shift` + `1` to fit everything on screen.
-8. **Keep your work**: everything autosaves in your browser. Use **Menu → Save to file** to download a `.sketchboard.json` you can reopen later with **Menu → Open**, or **Export image** for a PNG.
+7. **Line things up**: while you drag, shapes snap to the edges and centres of their neighbours and orange guides appear. Hold `Ctrl/⌘` to drop something exactly where the pointer is, or press `Alt` + `S` (or **Menu → Turn off snapping**) to switch it off. Turn on the grid to snap to it as well.
+8. **Move around**: scroll to pan, `Ctrl/⌘` + scroll to zoom, `Space` + drag to pan, `Shift` + `1` to fit everything on screen.
+9. **Keep your work**: everything autosaves in your browser. Use **Menu → Save to file** to download a `.sketchboard.json` you can reopen later with **Menu → Open**, or **Export image** for a PNG.
 
 Press `?` in the app for the full shortcut list.
 
@@ -64,6 +66,7 @@ Sketchboard is a static site, so any static host works. On Vercel, import the re
 | `src/PropertiesPanel.tsx` | Style panel for the active tool / selection |
 | `src/HelpDialog.tsx` | Keyboard shortcut reference |
 | `src/groups.ts` | Grouping, alignment and distribution |
+| `src/snapping.ts` | Object and grid snapping, smart guides |
 | `src/sanitize.ts` | Validation and migration of loaded, opened and pasted scenes |
 | `src/types.ts` | Element and style types |
 
@@ -71,7 +74,7 @@ Sketchboard is a static site, so any static host works. On Vercel, import the re
 
 Contributions of all sizes are welcome: bug reports, docs fixes, new tools, performance work. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, then pick an issue labelled `good first issue` or open one to discuss your idea.
 
-**Roadmap:** see [MAINTENANCE.md](MAINTENANCE.md). Up next: snapping and smart guides, a clean-style toggle, sticky notes, SVG export, then mind map mode, a wireframe kit, sticky notes, templates and text-to-diagram, so sketching and structured diagrams live in one app.
+**Roadmap:** see [MAINTENANCE.md](MAINTENANCE.md). Up next: sticky notes, a clean-style toggle, curved arrows, then mind map mode, a wireframe kit, sticky notes, templates and text-to-diagram, so sketching and structured diagrams live in one app.
 
 ## License
 

@@ -39,6 +39,8 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Group / ungroup", [`${MOD} G`, `${MOD} Shift G`]],
       ["Align left / right / top / bottom", [`${MOD} Shift Arrow`]],
       ["Distribute horizontally / vertically", ["Alt H", "Alt V"]],
+      ["Toggle snapping to shapes", ["Alt S"]],
+      ["Skip snapping while dragging", [`Hold ${MOD}`]],
     ],
   },
   {

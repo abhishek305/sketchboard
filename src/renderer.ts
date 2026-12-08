@@ -181,6 +181,7 @@ const drawGrid = (ctx: CanvasRenderingContext2D, vp: Viewport, w: number, h: num
 };
 
 const SELECTION_COLOR = "#6965db";
+const SNAP_COLOR = "#e8590c";
 
 export interface RenderState {
   elements: SceneElement[];
@@ -193,6 +194,8 @@ export interface RenderState {
   hideHandles: boolean;
   /** Shape highlighted because an arrow end will attach to it. */
   bindTargetId: string | null;
+  /** Smart guides shown while something snaps to other elements. */
+  snapLines?: { x1: number; y1: number; x2: number; y2: number }[];
 }
 
 export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
@@ -285,6 +288,27 @@ export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  if (state.snapLines?.length) {
+    ctx.save();
+    ctx.strokeStyle = SNAP_COLOR;
+    ctx.lineWidth = 1 / vp.zoom;
+    const t = 3 / vp.zoom;
+    for (const l of state.snapLines) {
+      ctx.beginPath();
+      ctx.moveTo(l.x1, l.y1);
+      ctx.lineTo(l.x2, l.y2);
+      // small crosses at both ends, as in design tools
+      for (const [x, y] of [[l.x1, l.y1], [l.x2, l.y2]]) {
+        ctx.moveTo(x - t, y - t); ctx.lineTo(x + t, y + t);
+        ctx.moveTo(x + t, y - t); ctx.lineTo(x - t, y + t);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = SELECTION_COLOR;
+    ctx.lineWidth = lw;
   }
 
   if (state.marquee) {
