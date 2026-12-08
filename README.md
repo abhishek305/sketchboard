@@ -14,7 +14,7 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 - **Snapping & smart guides:** shapes snap to the edges and centres of nearby shapes while you move, resize or draw them, with orange guides showing what lines up; arrow and line ends snap too. With the grid on, things also snap to the grid. Hold `Ctrl/⌘` to place freely, or toggle snapping with `Alt + S`
 - **Editing:** select, marquee multi-select, move, resize from 8 handles (Shift keeps proportions), Alt+drag to duplicate, layer ordering, copy / cut / paste, undo / redo
 - **Canvas:** infinite pan & zoom (scroll, Ctrl/⌘ + scroll, Space + drag), optional grid, zoom-to-fit
-- **Files:** autosave to localStorage, save/open `.sketchboard.json`, export PNG (whole scene or selection). Opened files and pasted data are validated, and anything unreadable is skipped rather than breaking the board
+- **Files:** autosave to localStorage, save/open `.sketchboard.json`, export PNG or SVG (whole scene or selection, optionally with a transparent background), and copy as PNG straight to the clipboard (`Shift + Alt + C`) for pasting into docs and slides. Opened files and pasted data are validated, and anything unreadable is skipped rather than breaking the board
 - **Dark mode** and keyboard shortcuts for everything (press `?` in the app)
 
 ## Using Sketchboard
@@ -27,7 +27,7 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 6. **Tidy up**: select a few things and press `Ctrl/⌘` + `G` to group them. With two or more selected, use the **Align** buttons in the left panel (or `Ctrl/⌘` + `Shift` + an arrow key) to line them up, and with three or more, distribute them evenly (`Alt` + `H` / `Alt` + `V`).
 7. **Line things up**: while you drag, shapes snap to the edges and centres of their neighbours and orange guides appear. Hold `Ctrl/⌘` to drop something exactly where the pointer is, or press `Alt` + `S` (or **Menu → Turn off snapping**) to switch it off. Turn on the grid to snap to it as well.
 8. **Move around**: scroll to pan, `Ctrl/⌘` + scroll to zoom, `Space` + drag to pan, `Shift` + `1` to fit everything on screen.
-9. **Keep your work**: everything autosaves in your browser. Use **Menu → Save to file** to download a `.sketchboard.json` you can reopen later with **Menu → Open**, or **Export image** for a PNG.
+9. **Keep your work**: everything autosaves in your browser. Use **Menu → Save to file** to download a `.sketchboard.json` you can reopen later with **Menu → Open**, or **Export PNG** / **Export SVG** for an image. **Copy as PNG** (`Shift` + `Alt` + `C`) puts the selection, or the whole drawing, on the clipboard.
 
 Press `?` in the app for the full shortcut list.
 
@@ -62,6 +62,7 @@ Sketchboard is a static site, so any static host works. On Vercel, import the re
 | --- | --- |
 | `src/App.tsx` | App state, pointer/keyboard interactions, history, UI shell |
 | `src/renderer.ts` | Canvas rendering with Rough.js, selection overlay, PNG export |
+| `src/svgExport.ts` | SVG export |
 | `src/geometry.ts` | Coordinates, bounds, hit testing, resize math |
 | `src/PropertiesPanel.tsx` | Style panel for the active tool / selection |
 | `src/HelpDialog.tsx` | Keyboard shortcut reference |

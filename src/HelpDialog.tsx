@@ -41,6 +41,7 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Distribute horizontally / vertically", ["Alt H", "Alt V"]],
       ["Toggle snapping to shapes", ["Alt S"]],
       ["Skip snapping while dragging", [`Hold ${MOD}`]],
+      ["Copy as PNG", ["Shift Alt C"]],
     ],
   },
   {

@@ -37,6 +37,7 @@ import {
   translateElement,
 } from "./geometry";
 import { exportToPngBlob, renderScene } from "./renderer";
+import { exportToSvg } from "./svgExport";
 import { Icons } from "./icons";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { HelpDialog } from "./HelpDialog";
@@ -193,6 +194,7 @@ export default function App() {
   const [showGrid, setShowGrid] = useState(initialPrefs.showGrid);
   const [snapToObjects, setSnapToObjects] = useState(initialPrefs.snapToObjects);
   const [snapLines, setSnapLines] = useState<SnapLine[]>([]);
+  const [transparentExport, setTransparentExport] = useState(false);
   const [marquee, setMarquee] = useState<Bounds | null>(null);
   const [erasingIds, setErasingIds] = useState<Set<string>>(() => new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1146,12 +1148,45 @@ export default function App() {
     }
   };
 
+  /** The selection if there is one, otherwise the whole scene. */
+  const exportTargets = () => {
+    const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
+    return sel.length ? sel : elementsRef.current;
+  };
+  const exportBackground = () => (transparentExport ? null : "#ffffff");
+
   const exportPng = async () => {
     setMenuOpen(false);
-    const sel = elementsRef.current.filter((el) => selectedRef.current.has(el.id));
-    const blob = await exportToPngBlob(sel.length ? sel : elementsRef.current);
+    const blob = await exportToPngBlob(exportTargets(), 2, 24, exportBackground());
     if (!blob) return showToast("Nothing to export yet");
     download(blob, "drawing.png");
+  };
+
+  const exportSvg = () => {
+    setMenuOpen(false);
+    const svg = exportToSvg(exportTargets(), { background: exportBackground() });
+    if (!svg) return showToast("Nothing to export yet");
+    download(new Blob([svg], { type: "image/svg+xml" }), "drawing.svg");
+  };
+
+  const copyAsPng = async () => {
+    setMenuOpen(false);
+    const targets = exportTargets();
+    if (!targets.length) return showToast("Nothing to copy yet");
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+      return showToast("This browser can't copy images · use Export PNG instead");
+    }
+    try {
+      // pass a promise so Safari keeps the user gesture while the image renders
+      const blob = exportToPngBlob(targets, 2, 24, exportBackground()).then((b) => {
+        if (!b) throw new Error("empty");
+        return b;
+      });
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      showToast("Copied as PNG");
+    } catch {
+      showToast("Couldn't copy the image · use Export PNG instead");
+    }
   };
 
   const toggleSnap = () => {
@@ -1168,7 +1203,7 @@ export default function App() {
   // ---------- keyboard & clipboard ----------
 
   const editText = (el: SceneElement) => startTextEditing(el, false);
-  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, toggleSnap };
+  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, toggleSnap, copyAsPng };
   const latest = useRef(actions);
   latest.current = actions;
 
@@ -1210,6 +1245,7 @@ export default function App() {
         if (e.code === "KeyH") { e.preventDefault(); a.distribute("horizontal"); return; }
         if (e.code === "KeyV") { e.preventDefault(); a.distribute("vertical"); return; }
         if (e.code === "KeyS") { e.preventDefault(); a.toggleSnap(); return; }
+        if (e.code === "KeyC" && e.shiftKey) { e.preventDefault(); a.copyAsPng(); return; }
         if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.navigateFlow(DIRECTION_KEYS[key]); }
         return;
       }
@@ -1375,7 +1411,13 @@ export default function App() {
               {Icons.open} Open…
             </button>
             <button role="menuitem" onClick={saveToFile}>{Icons.save} Save to file</button>
-            <button role="menuitem" onClick={exportPng}>{Icons.image} Export image (PNG)</button>
+            <button role="menuitem" onClick={exportPng}>{Icons.image} Export PNG</button>
+            <button role="menuitem" onClick={exportSvg}>{Icons.image} Export SVG</button>
+            <button role="menuitem" onClick={copyAsPng}>{Icons.clipboard} Copy as PNG</button>
+            <label className="menu-check">
+              <input type="checkbox" checked={transparentExport} onChange={(e) => setTransparentExport(e.target.checked)} />
+              Transparent background
+            </label>
             <button role="menuitem" onClick={clearCanvas}>{Icons.trash} Clear canvas</button>
             <hr />
             <button role="menuitem" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>

@@ -62,7 +62,7 @@ const arrowHead = (points: Point[], size: number): [Point, Point, Point] | null 
   ];
 };
 
-const buildDrawables = (el: SceneElement): Drawable[] => {
+export const buildDrawables = (el: SceneElement): Drawable[] => {
   const o = roughOptions(el);
   const { width: w, height: h } = el;
   switch (el.type) {
@@ -319,12 +319,12 @@ export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
   }
 };
 
-/** Renders the given elements to a PNG blob on a white background. */
+/** Renders the given elements to a PNG blob, on a white background unless `background` is null. */
 export const exportToPngBlob = async (
   elements: SceneElement[],
   scale = 2,
   padding = 24,
-  background = "#ffffff",
+  background: string | null = "#ffffff",
 ): Promise<Blob | null> => {
   const b = getCommonBounds(elements);
   if (!b) return null;
@@ -334,8 +334,10 @@ export const exportToPngBlob = async (
   canvas.width = Math.ceil(width * scale);
   canvas.height = Math.ceil(height * scale);
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (background) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   ctx.setTransform(scale, 0, 0, scale, (padding - b.x1) * scale, (padding - b.y1) * scale);
   const rc = rough.canvas(canvas);
   for (const el of elements) drawElement(ctx, rc, el);

@@ -151,6 +151,12 @@ export const Icons = {
       <path d="M6 4v7a6 6 0 0012 0V4h-4v7a2 2 0 01-4 0V4zM6 8h4M14 8h4" />
     </Svg>
   ),
+  clipboard: (
+    <Svg>
+      <rect x="6" y="4" width="12" height="17" rx="2" />
+      <path d="M9 4V3h6v1M9 10h6M9 14h6" />
+    </Svg>
+  ),
   help: (
     <Svg>
       <circle cx="12" cy="12" r="9" />
