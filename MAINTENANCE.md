@@ -19,7 +19,7 @@ Ranked by user value against effort. Build from the top unless a bug or security
 2. ~~**Text inside shapes.**~~ Shipped 2026-11-29. Double-click a rectangle, diamond or ellipse to type a centred label that wraps and moves with the shape.
 3. **Elbow and curved arrows.** Elbow shipped 2026-11-29; curved still to do. Right-angle routing, as in a tidy flowchart, plus smooth curves, with draggable midpoints.
 4. ~~**Grouping, alignment and distribution.**~~ Shipped 2026-12-01. Ctrl+G to group; align left, centre or right and distribute evenly from the properties panel.
-5. **Snapping and smart guides** to other shapes' edges and centres, plus snap-to-grid. Excalidraw is now extending its snapping to lines and arrows, so include connector end points from the start. **Next up.**
+5. ~~**Snapping and smart guides.**~~ Shipped 2026-12-08. Edges and centres of nearby shapes, snap-to-grid when the grid is visible, and connector end points. Still to do: equal-spacing guides (snap to the same gap as neighbours) and snapping while rotating, once rotation exists.
 6. **A "clean" style toggle** that switches between hand-drawn and crisp shapes, per element or for the whole board. This makes the same file work as a sketch or as a polished diagram.
 
 ### Tier 2: Whimsical-style structured modes
@@ -27,7 +27,7 @@ Ranked by user value against effort. Build from the top unless a bug or security
 7. ~~**Flowchart quick-add.**~~ Shipped 2026-11-29 (+ buttons, Ctrl/⌘ + arrows, Alt + arrows to navigate). Hover over a selected shape to show + handles on each side. Clicking one creates a connected copy in that direction with the arrow already bound. Tab adds a sibling, and arrow keys move between connected nodes. This is the core of Whimsical's flowchart speed.
 8. **Mind map mode.** Keyboard-first: Enter adds a sibling, Tab adds a child, branches lay themselves out automatically and get coloured per branch, and nodes can collapse and expand. Mind maps are stored as normal elements plus parent links, so they stay editable on the free canvas.
 9. **Wireframe kit.** A component library of buttons, inputs, checkboxes, toggles, dropdowns, cards, navbars, browser and phone frames, avatars, image placeholders, tables and icons, in a sketchy low-fidelity look. Drag them onto the canvas.
-10. **Sticky notes.** Coloured, auto-sizing text notes for brainstorming, with a quick way to grid-arrange a selection. Excalidraw+ shipped these in September 2026 (shortcut N, own palette, auto-fit text), so they're now expected. Promote to the next run.
+10. **Sticky notes.** **Next up.** Coloured, auto-sizing text notes for brainstorming, with a quick way to grid-arrange a selection. Excalidraw+ shipped these in September 2026 (shortcut N, own palette, auto-fit text), so they're now expected. Promote to the next run.
 11. **Frames and boards.** Named frames to organise sections, export a frame on its own, and present frames as slides.
 12. **Templates gallery.** Ready-made user flow, sprint retro, system architecture, wireframe page and mind map templates. These are just bundled `.sketchboard.json` files.
 13. **Text to diagram, free and offline.** tldraw shipped Mermaid-to-shapes in April 2026. Paste Mermaid, or a simple indented outline, and get an editable flowchart, sequence diagram or mind map, parsed in the browser. It covers most of what "AI flowcharts" do with no API cost.
@@ -36,13 +36,15 @@ Ranked by user value against effort. Build from the top unless a bug or security
 ### Tier 3: polish and reach
 
 15. Images: paste, drop and upload, stored as data URLs or in IndexedDB.
-16. Export to SVG, copy as PNG to the clipboard, and export with a transparent background. Low effort (Rough.js has an SVG renderer), high value for docs and slides. Good filler for a run.
+16. ~~Export to SVG, copy as PNG to the clipboard, and export with a transparent background.~~ Shipped 2026-12-08. Follow-ups: embed the font in the SVG (it's currently loaded from Google Fonts), dark-background export, and an export dialog with scale and padding.
 17. Shareable read-only links with client-side encryption (key in the URL fragment), with the blob stored on a free tier.
 18. Element and canvas locking, a minimap, presentation mode, laser pointer. Excalidraw+ invested heavily in presentations in Aug–Oct 2026 (spotlight, animation, presenter notes), so frames-as-slides (item 11) plus a laser pointer is the free answer.
 19. Touch and pen: pinch-zoom, palm rejection, pressure-sensitive freedraw.
 20. Accessibility: keyboard navigation across elements, screen-reader labels, high-contrast theme.
 21. Performance: spatial index for hit testing, and a cached bitmap for static elements so big scenes stay fast.
 22. Localisation (i18n) and a PWA so it works offline and can be installed.
+23. Quick wins from user requests (Dec 2026 research): find text on the canvas (Ctrl/⌘+F jumps between matches), keyboard shortcuts for stroke width and colour, right-drag to pan as Excalidraw+ added in Sep 2026, and a simple table element. Low effort each, so use them to fill a run.
+24. Import: Mermaid (item 13) first, then reading `.excalidraw` files so people can move over. PDF import is on Excalidraw+'s roadmap, but it needs pdf.js (heavy), so leave it for later.
 
 ### Later (needs a free-tier backend; decide before building)
 
@@ -57,6 +59,9 @@ Ranked by user value against effort. Build from the top unless a bug or security
 - No way to edit a single member of a group in place yet (Excalidraw uses double-click to enter a group). Ungroup, edit, regroup for now. Double-clicking a grouped shape still edits its label.
 - Lint has two pre-existing `react(refs)` warnings in `App.tsx` (refs read during render for `viewportRef`/`latest`). They're harmless but worth refactoring.
 - Major upgrades pending: none (npm 12 is available for the CLI only and doesn't affect the project).
+- SVG export references the Kalam font via a Google Fonts `@import`, so offline viewers and some tools (Inkscape, `<img>` tags) fall back to a cursive font. Embedding a subset of the font as base64 would fix this but adds ~100 KB per file.
+- Labels in old drawings can overflow their shape until the label is edited, because shapes only grow to fit when the text changes. This shows in exports too.
+- Snapping only uses elements near the viewport (by design, for speed), so far-off shapes aren't snap targets.
 
 ## Log
 
@@ -92,3 +97,14 @@ Ranked by user value against effort. Build from the top unless a bug or security
 - **Shipped:** input validation and migration layer (above). Grouping: Ctrl/⌘+G and Ctrl/⌘+Shift+G, nested groups, click or marquee selects the whole group, copies get fresh group ids, quick-add shapes don't inherit a group. Align (six modes) and distribute (horizontal and vertical) from a new Align section in the panel or Ctrl/⌘+Shift+Arrow and Alt+H/V. Groups count as one unit, and attached arrows follow their shapes. Data: new optional `groupIds` (innermost first). Older drawings load unchanged.
 - **Tests:** headless unit checks for the sanitizer (hostile and broken input) and the group, align and distribute maths. A Playwright run against `npm run preview` covered: an old-format scene loads with junk dropped, draw, text, move, resize, undo and redo, group, move group, ungroup, align top, distribute (equal gaps), duplicate gets its own group, save and reopen file with groups, hostile file sanitized with a toast, help dialog lists the new shortcuts, no console errors.
 - **Next:** snapping and smart guides (item 5), sticky notes (item 10), SVG export and copy-as-PNG (item 16), clean-style toggle (item 6). Then mind map mode.
+
+### 2026-12-08: weekly run (snapping, SVG export, copy as PNG)
+
+- **Health:** `npm ci`, build and lint pass (lint: the 3 known warnings, no errors). `npm audit`: 0 vulnerabilities. `npm outdated` showed only patch and minor updates: vite 8.4.0 → 8.4.1, @vitejs/plugin-react 6.3.0 → 6.3.1, oxlint 1.96 → 1.97, all applied. No major upgrades outstanding. No open GitHub issues.
+- **Security:** reviewed the new code paths. SVG export builds the document with DOM APIs (`createElementNS`, `textContent`, `setAttribute`) and `XMLSerializer`, so text such as `<script>` in a label comes out as `&lt;script&gt;`, checked in the end-to-end run. Colours reaching SVG attributes are already allow-listed by `sanitize.ts`. The new `snapToObjects` pref is type-checked on load. No new third-party scripts. Exported SVGs with text pull the Kalam font from Google Fonts, the same host the app already uses.
+- **Research:** Excalidraw+ (Oct 2026 changelog, published Nov 1): canvas workflow and navigation work, smoother presentations, a fix for frame layering. Its Sep 2026 release added right-drag pan and zoom at the cursor. Its roadmap lists PDF import and an MCP diagram-layout tool. tldraw SDK 5.5–5.6: smart typography, pasting links onto shapes, an MCP server (Nov 24). Miro's November 2026 roundup is published, but its details weren't readable from here. Its What's New lists custom sticky colours and Mermaid icons, with dates unconfirmed. FigJam: nothing new since April. Requests users keep repeating: tables and icon sets, text search across the canvas, stroke-width shortcuts, pen pressure, eraser lag on big scenes, Mermaid and PDF import. The roadmap gains item 23 (quick wins) and item 24 (import). plus.excalidraw.com and tldraw.dev were not reachable from the run environment, so these findings come from search snippets.
+- **Shipped:** snapping and smart guides (`src/snapping.ts`). Moving, resizing and drawing shapes snap to nearby edges and centres within 8 screen px, with orange guide lines that have crosses at the ends. Arrow and line ends snap unless they're about to attach to a shape. With the grid visible, positions snap to the 20px grid. Hold Ctrl/⌘ to skip snapping. Alt+S or the menu toggles it, the setting is saved in prefs, and it's on by default. Connectors attached to the moving shapes are excluded as targets.
+- **Shipped:** SVG export (`src/svgExport.ts`, reusing the renderer's Rough.js drawables), Copy as PNG (Shift+Alt+C or the menu, using `ClipboardItem` with a promise so Safari keeps the gesture), and a "Transparent background" option for PNG and SVG export. Bundle size: +7 KB raw, +2.5 KB gzip.
+- **Data:** no element format change. The new pref field falls back to `true` on older prefs, checked by loading prefs saved without it.
+- **Tests:** headless unit checks of the snapping maths: edge and centre snapping, guide extents, grid snapping, points, attached connectors excluded, off-screen elements skipped. A Playwright run against `npm run preview` covered: an old scene loads, draw-time snapping, move snapping, Ctrl-drag bypass, undo and redo, resize, Alt+S persisting and disabling snapping, grid snapping, text tool, freedraw, an arrow attached at both ends, SVG export (escaped text, Rough.js paths, rendered and inspected), transparent PNG (alpha 0), copy as PNG reaching the clipboard, save and reopen a file, help listing the new shortcuts, no console errors.
+- **Next:** sticky notes (item 10), clean-style toggle (item 6), curved arrows (item 3), then mind map mode (item 8). Use quick wins from item 23 to fill any gaps.
