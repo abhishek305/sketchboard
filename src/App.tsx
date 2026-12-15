@@ -60,6 +60,10 @@ const STORAGE_KEY = "sketchboard:scene:v1";
 const PREFS_KEY = "sketchboard:prefs:v1";
 const FILE_TYPE = "sketchboard";
 const CLIPBOARD_TYPE = "sketchboard/clipboard";
+/** Bigger files would freeze the tab while parsing; real drawings are far smaller. */
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+/** Same cap as text in saved drawings (see sanitize.ts). */
+const MAX_PASTED_TEXT = 100_000;
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 import { REPO_URL } from "./config";
 
@@ -1036,7 +1040,8 @@ export default function App() {
     setTool("select");
   };
 
-  const pasteText = (text: string) => {
+  const pasteText = (raw: string) => {
+    const text = raw.slice(0, MAX_PASTED_TEXT);
     const [x, y] = screenToScene(lastPointer.current[0], lastPointer.current[1], viewportRef.current);
     const el = { ...newElement("text", x, y), text, ...measureText(text, style.fontSize) };
     commit([...elementsRef.current, el]);
@@ -1130,6 +1135,10 @@ export default function App() {
   };
 
   const openFile = async (file: File) => {
+    if (file.size > MAX_FILE_BYTES) {
+      showToast("That file is too large to open (over 50 MB)");
+      return;
+    }
     try {
       const data = JSON.parse(await file.text());
       const raw = Array.isArray(data) ? data : data?.elements;
@@ -1280,6 +1289,8 @@ export default function App() {
       if (isTyping(e.target)) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
       e.preventDefault();
+      // a huge clipboard would freeze the tab in JSON.parse and text layout
+      if (text.length > MAX_FILE_BYTES) return;
       try {
         const data = JSON.parse(text);
         if (data?.type === CLIPBOARD_TYPE && Array.isArray(data.elements)) {
