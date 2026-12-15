@@ -5,13 +5,14 @@ export type ElementType =
   | "line"
   | "arrow"
   | "freedraw"
-  | "text";
+  | "text"
+  | "sticky";
 
 export type Tool = "select" | "hand" | "eraser" | ElementType;
 
 export type FillStyle = "hachure" | "cross-hatch" | "solid";
 export type StrokeStyle = "solid" | "dashed" | "dotted";
-export type ArrowType = "straight" | "elbow";
+export type ArrowType = "straight" | "elbow" | "curved";
 
 export type Point = [number, number];
 
@@ -24,7 +25,7 @@ export interface StyleProps {
   roughness: number;
   opacity: number;
   fontSize: number;
-  /** Lines and arrows: straight, or right-angled routing. Missing on older drawings = straight. */
+  /** Lines and arrows: straight, right-angled routing, or a smooth curve. Missing on older drawings = straight. */
   arrowType?: ArrowType;
 }
 

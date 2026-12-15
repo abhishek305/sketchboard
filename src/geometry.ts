@@ -10,7 +10,11 @@ export const isLinear = (el: SceneElement) =>
 
 /** Shapes that can hold a centred text label. */
 export const isContainer = (el: SceneElement) =>
-  el.type === "rectangle" || el.type === "diamond" || el.type === "ellipse";
+  el.type === "rectangle" || el.type === "diamond" || el.type === "ellipse" || el.type === "sticky";
+
+/** Lines and arrows drawn as a smooth curve through their points. */
+export const isCurved = (el: SceneElement) =>
+  (el.type === "line" || el.type === "arrow") && el.arrowType === "curved" && (el.points?.length ?? 0) > 2;
 
 /** Lines and arrows, whose ends can attach to shapes. */
 export const isConnector = (el: SceneElement) => el.type === "line" || el.type === "arrow";
@@ -47,12 +51,58 @@ export const measureText = (text: string, fontSize: number) => {
   return { width, height: lines.length * fontSize * LINE_HEIGHT };
 };
 
+// ---------- curves ----------
+
+export type Bezier = [Point, Point, Point, Point];
+
+/**
+ * Cubic Bézier segments of a Catmull-Rom spline that passes through every point,
+ * the same smoothing Rough.js uses for its curves.
+ */
+export const curveSegments = (pts: Point[]): Bezier[] => {
+  const out: Bezier[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    out.push([
+      p1,
+      [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6],
+      [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6],
+      p2,
+    ]);
+  }
+  return out;
+};
+
+/** Points along the curve, for hit testing, bounds and arrowheads. */
+export const curveSamples = (pts: Point[], perSegment = 16): Point[] => {
+  const out: Point[] = [pts[0]];
+  for (const [a, b, c, d] of curveSegments(pts)) {
+    for (let k = 1; k <= perSegment; k++) {
+      const t = k / perSegment;
+      const u = 1 - t;
+      const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
+      out.push([
+        w0 * a[0] + w1 * b[0] + w2 * c[0] + w3 * d[0],
+        w0 * a[1] + w1 * b[1] + w2 * c[1] + w3 * d[1],
+      ]);
+    }
+  }
+  return out;
+};
+
+/** The points a connector is actually drawn through (relative to its x, y). */
+export const drawnPoints = (el: SceneElement): Point[] =>
+  isCurved(el) ? curveSamples(el.points!) : el.points ?? [];
+
 // ---------- bounds ----------
 
 export const getElementBounds = (el: SceneElement): Bounds => {
   if (el.points && el.points.length) {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-    for (const [px, py] of el.points) {
+    for (const [px, py] of drawnPoints(el)) {
       x1 = Math.min(x1, px); y1 = Math.min(y1, py);
       x2 = Math.max(x2, px); y2 = Math.max(y2, py);
     }
@@ -118,9 +168,10 @@ export const hitTest = (el: SceneElement, p: Point, tolerance: number): boolean 
   switch (el.type) {
     case "text":
       return p[0] >= x - tol && p[0] <= x + w + tol && p[1] >= y - tol && p[1] <= y + h + tol;
-    case "rectangle": {
+    case "rectangle":
+    case "sticky": {
       const poly: Point[] = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-      return (filled && pointInPolygon(p, poly)) || distToPolyline(p, poly, true) <= tol;
+      return ((filled || el.type === "sticky") && pointInPolygon(p, poly)) || distToPolyline(p, poly, true) <= tol;
     }
     case "diamond": {
       const poly: Point[] = [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]];
@@ -137,7 +188,7 @@ export const hitTest = (el: SceneElement, p: Point, tolerance: number): boolean 
       return Math.abs(d - 1) * Math.min(rx, ry) <= tol;
     }
     default: {
-      const pts = (el.points ?? []).map(([px, py]) => [x + px, y + py] as Point);
+      const pts = drawnPoints(el).map(([px, py]) => [x + px, y + py] as Point);
       return distToPolyline(p, pts) <= tol;
     }
   }
@@ -311,19 +362,54 @@ export const wrapText = (text: string, fontSize: number, maxWidth: number): stri
   return out;
 };
 
-/** The box a label is laid out in, in scene coordinates. */
-export const getLabelBox = (el: SceneElement) => {
-  const ratio = el.type === "ellipse" ? Math.SQRT1_2 : el.type === "diamond" ? 0.5 : 1;
-  const maxWidth = Math.max(el.fontSize, el.width * ratio - LABEL_PADDING * 2);
-  const lines = wrapText(el.text ?? "", el.fontSize, maxWidth);
-  const height = Math.max(1, lines.length) * el.fontSize * LINE_HEIGHT;
-  return { cx: el.x + el.width / 2, cy: el.y + el.height / 2, maxWidth, lines, height };
+export const STICKY_PADDING = 16;
+export const STICKY_MIN_FONT = 12;
+export const STICKY_SIZE = 200;
+
+const labelCache = new Map<string, { lines: string[]; fontSize: number }>();
+
+/** Wraps a label; sticky notes shrink their font (down to a minimum) until the text fits. */
+const layoutLabel = (el: SceneElement, maxWidth: number) => {
+  const text = el.text ?? "";
+  if (el.type !== "sticky") return { lines: wrapText(text, el.fontSize, maxWidth), fontSize: el.fontSize };
+  const key = `${el.fontSize}|${maxWidth}|${el.height}|${text}`;
+  const hit = labelCache.get(key);
+  if (hit) return hit;
+  const room = el.height - STICKY_PADDING * 2;
+  let fontSize = el.fontSize;
+  let lines = wrapText(text, fontSize, maxWidth);
+  while (fontSize > STICKY_MIN_FONT && lines.length * fontSize * LINE_HEIGHT > room) {
+    fontSize = Math.max(STICKY_MIN_FONT, fontSize - 2);
+    lines = wrapText(text, fontSize, maxWidth);
+  }
+  if (labelCache.size > 500) labelCache.clear();
+  const out = { lines, fontSize };
+  labelCache.set(key, out);
+  return out;
 };
 
-/** Sets a shape's label and grows the shape (around its centre) if the text no longer fits. */
+/** The box a label is laid out in, in scene coordinates, and the font size it's drawn at. */
+export const getLabelBox = (el: SceneElement) => {
+  const ratio = el.type === "ellipse" ? Math.SQRT1_2 : el.type === "diamond" ? 0.5 : 1;
+  const pad = el.type === "sticky" ? STICKY_PADDING : LABEL_PADDING;
+  const maxWidth = Math.max(el.fontSize, el.width * ratio - pad * 2);
+  const { lines, fontSize } = layoutLabel(el, maxWidth);
+  const height = Math.max(1, lines.length) * fontSize * LINE_HEIGHT;
+  return { cx: el.x + el.width / 2, cy: el.y + el.height / 2, maxWidth, lines, height, fontSize };
+};
+
+/**
+ * Sets a shape's label and grows the shape (around its centre) if the text no longer fits.
+ * Sticky notes shrink their text first and only grow downwards once it can't shrink further.
+ */
 export const applyLabel = (el: SceneElement, text: string): SceneElement => {
   const next = { ...el, text, version: el.version + 1 };
   const { height } = getLabelBox(next);
+  if (el.type === "sticky") {
+    const needed = height + STICKY_PADDING * 2;
+    if (needed > next.height) next.height = needed;
+    return next;
+  }
   const ratio = el.type === "ellipse" ? Math.SQRT2 : el.type === "diamond" ? 2 : 1;
   const needed = height * ratio + LABEL_PADDING * 2;
   if (needed > next.height) {
@@ -434,7 +520,25 @@ const needsRouting = (el: SceneElement) =>
   isConnector(el) &&
   !!el.points &&
   el.points.length >= 2 &&
-  (!!el.startBinding || !!el.endBinding || el.arrowType === "elbow" || el.points.length > 2);
+  (!!el.startBinding || !!el.endBinding || el.arrowType === "elbow" || el.arrowType === "curved" || el.points.length > 2);
+
+/** A curve's control point: the chord midpoint pushed sideways by a fifth of the chord. */
+export const defaultBow = (s: Point, e: Point): Point => {
+  const mx = (s[0] + e[0]) / 2, my = (s[1] + e[1]) / 2;
+  return [mx - (e[1] - s[1]) * 0.2, my + (e[0] - s[0]) * 0.2];
+};
+
+/** Moves `p` with the chord a→b as it becomes c→d (rotate, scale and translate together). */
+const followChord = (p: Point, a: Point, b: Point, c: Point, d: Point): Point => {
+  const ux = b[0] - a[0], uy = b[1] - a[1];
+  const len2 = ux * ux + uy * uy;
+  if (len2 < 1e-6) return [p[0] + c[0] - a[0], p[1] + c[1] - a[1]];
+  const rx = p[0] - a[0], ry = p[1] - a[1];
+  const t = (rx * ux + ry * uy) / len2; // along the chord
+  const n = (ry * ux - rx * uy) / len2; // across it
+  const vx = d[0] - c[0], vy = d[1] - c[1];
+  return [c[0] + t * vx - n * vy, c[1] + t * vy + n * vx];
+};
 
 /**
  * Re-routes lines and arrows: attached ends sit on the shapes they're attached to, elbow
@@ -464,6 +568,20 @@ export const updateBindings = (elements: SceneElement[]): SceneElement[] => {
       const sDir = sA?.dir ?? eA?.dir ?? dominant;
       const eDir = eA?.dir ?? sDir;
       route = elbowRoute(s, sDir, e, eDir);
+    } else if (el.arrowType === "curved") {
+      // ends aim at the control point, which keeps its place relative to the chord
+      // (a few rounds, because where the ends sit and where the control point goes depend on each other)
+      const oldMid: Point = old.length === 3 ? old[1] : defaultBow(absStart, absEnd);
+      let aim = oldMid;
+      let s = absStart, e = absEnd, mid = oldMid;
+      for (let round = 0; round < 3; round++) {
+        s = start ? outlinePoint(start, aim, gap) : absStart;
+        e = end ? outlinePoint(end, aim, gap) : absEnd;
+        mid = old.length === 3 ? followChord(oldMid, absStart, absEnd, s, e) : defaultBow(s, e);
+        if (!start && !end) break;
+        aim = mid;
+      }
+      route = [s, mid, e];
     } else {
       const s = start ? outlinePoint(start, end ? centerOf(end) : absEnd, gap) : absStart;
       const e = end ? outlinePoint(end, start ? centerOf(start) : absStart, gap) : absEnd;

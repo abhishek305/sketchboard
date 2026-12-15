@@ -129,3 +129,29 @@ export const distributeSelection = (
   }
   return moveUnits(elements, ids, offsets);
 };
+
+/**
+ * Tidies two or more units into a grid of roughly square shape, keeping their reading
+ * order (top to bottom, then left to right). The grid starts at the selection's top-left.
+ */
+export const arrangeInGrid = (elements: SceneElement[], ids: Set<string>, gap = 24): SceneElement[] => {
+  const units = selectionUnits(elements, ids);
+  if (units.length < 2) return elements;
+  const items = units.map((unit) => ({ unit, b: getCommonBounds(unit)! }));
+  const all = getCommonBounds(units.flat())!;
+  const cols = Math.ceil(Math.sqrt(items.length));
+  const cellW = Math.max(...items.map((i) => i.b.x2 - i.b.x1));
+  const cellH = Math.max(...items.map((i) => i.b.y2 - i.b.y1));
+  items.sort((a, b) => a.b.y1 - b.b.y1);
+  const ordered: typeof items = [];
+  for (let r = 0; r < items.length; r += cols) {
+    ordered.push(...items.slice(r, r + cols).sort((a, b) => a.b.x1 - b.b.x1));
+  }
+  const offsets = new Map<SceneElement, [number, number]>();
+  ordered.forEach(({ unit, b }, i) => {
+    const x = all.x1 + (i % cols) * (cellW + gap);
+    const y = all.y1 + Math.floor(i / cols) * (cellH + gap);
+    for (const el of unit) offsets.set(el, [x - b.x1, y - b.y1]);
+  });
+  return moveUnits(elements, ids, offsets);
+};

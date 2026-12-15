@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ArrowType, ElementType, FillStyle, StrokeStyle, StyleProps } from "./types";
 import { Icons } from "./icons";
+import { STICKY_COLORS } from "./config";
 import type { AlignMode, DistributeMode } from "./groups";
 
 const STROKE_COLORS = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00", "#9c36b5"];
@@ -130,6 +131,7 @@ interface Props {
   onUngroup: () => void;
   onAlign: (mode: AlignMode) => void;
   onDistribute: (mode: DistributeMode) => void;
+  onArrangeGrid: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }
@@ -147,6 +149,7 @@ export function PropertiesPanel({
   onUngroup,
   onAlign,
   onDistribute,
+  onArrangeGrid,
   onDuplicate,
   onDelete,
 }: Props) {
@@ -154,12 +157,23 @@ export function PropertiesPanel({
   const shapes = has("rectangle", "diamond", "ellipse");
   const strokes = has("rectangle", "diamond", "ellipse", "line", "arrow", "freedraw");
   const rough = has("rectangle", "diamond", "ellipse", "line", "arrow");
+  const onlySticky = types.length > 0 && types.every((t) => t === "sticky");
 
   return (
     <aside className="island panel" aria-label="Element properties">
-      <Section title="Stroke">
+      <Section title={onlySticky ? "Text" : "Stroke"}>
         <Swatches colors={STROKE_COLORS} value={style.strokeColor} onPick={(c) => onChange({ strokeColor: c })} />
       </Section>
+
+      {has("sticky") && (
+        <Section title="Note colour">
+          <Swatches
+            colors={STICKY_COLORS}
+            value={style.backgroundColor}
+            onPick={(c) => onChange({ backgroundColor: c === "transparent" ? STICKY_COLORS[0] : c })}
+          />
+        </Section>
+      )}
 
       {shapes && (
         <Section title="Background">
@@ -209,7 +223,7 @@ export function PropertiesPanel({
         </Section>
       )}
 
-      {rough && (
+      {(rough || has("sticky")) && (
         <Section title="Sloppiness">
           <Choice<number>
             value={style.roughness}
@@ -231,6 +245,7 @@ export function PropertiesPanel({
             options={[
               { value: "straight", label: sloppy("M3 17L17 3"), title: "Straight" },
               { value: "elbow", label: sloppy("M3 16h7V4h7"), title: "Elbow (right angles)" },
+              { value: "curved", label: sloppy("M3 17C4 8 9 4 17 3"), title: "Curved (drag the middle handle to bend)" },
             ]}
           />
         </Section>
@@ -286,6 +301,9 @@ export function PropertiesPanel({
                     {o.icon}
                   </button>
                 ))}
+              <button className="choice" title="Arrange in a grid — Alt A" aria-label="Arrange in a grid" onClick={onArrangeGrid}>
+                {Icons.grid3}
+              </button>
             </Section>
           )}
           <Section title="Actions">

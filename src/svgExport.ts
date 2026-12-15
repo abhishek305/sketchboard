@@ -59,14 +59,14 @@ export const exportToSvg = (
   root.setAttribute("transform", `translate(${padding - b.x1} ${padding - b.y1})`);
   svg.appendChild(root);
 
-  const addText = (parent: Element, lines: string[], el: SceneElement, x: number, top: number, anchor: string) => {
-    const lh = el.fontSize * LINE_HEIGHT;
+  const addText = (parent: Element, lines: string[], el: SceneElement, x: number, top: number, anchor: string, fontSize = el.fontSize) => {
+    const lh = fontSize * LINE_HEIGHT;
     lines.forEach((line, i) => {
       const t = doc.createElementNS(SVG_NS, "text");
       t.setAttribute("x", String(x));
       t.setAttribute("y", String(top + i * lh + lh / 2));
       t.setAttribute("font-family", FONT_FAMILY);
-      t.setAttribute("font-size", String(el.fontSize));
+      t.setAttribute("font-size", String(fontSize));
       t.setAttribute("fill", el.strokeColor);
       t.setAttribute("text-anchor", anchor);
       t.setAttribute("dominant-baseline", "central");
@@ -105,8 +105,8 @@ export const exportToSvg = (
       for (const d of buildDrawables(el)) g.appendChild(rs.draw(d));
     }
     if (isContainer(el) && el.text) {
-      const { lines, height: h } = getLabelBox(el);
-      addText(g, lines, el, el.width / 2, el.height / 2 - h / 2, "middle");
+      const { lines, height: h, fontSize } = getLabelBox(el);
+      addText(g, lines, el, el.width / 2, el.height / 2 - h / 2, "middle", fontSize);
     }
     root.appendChild(g);
   }

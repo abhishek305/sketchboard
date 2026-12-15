@@ -62,6 +62,20 @@ export const Icons = {
       <path d="M5 6V4h14v2M12 4v16M9 20h6" />
     </Svg>
   ),
+  sticky: (
+    <Svg>
+      <path d="M4 5a1 1 0 011-1h14a1 1 0 011 1v9l-6 6H5a1 1 0 01-1-1z" />
+      <path d="M14 20v-5a1 1 0 011-1h5" />
+    </Svg>
+  ),
+  grid3: (
+    <Svg>
+      <rect x="4" y="4" width="6" height="6" rx="1" />
+      <rect x="14" y="4" width="6" height="6" rx="1" />
+      <rect x="4" y="14" width="6" height="6" rx="1" />
+      <rect x="14" y="14" width="6" height="6" rx="1" />
+    </Svg>
+  ),
   eraser: (
     <Svg>
       <path d="M8 20h12M5.5 14.5l8-8a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L12 18H8.5l-3-3a.4.4 0 010-.5z" />

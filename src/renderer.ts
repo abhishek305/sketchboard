@@ -7,6 +7,9 @@ import { outerGroup } from "./groups";
 import {
   HANDLE_SIZE,
   SELECTION_PADDING,
+  curveSegments,
+  drawnPoints,
+  isCurved,
   fontString,
   getCommonBounds,
   getElementBounds,
@@ -41,14 +44,14 @@ const roughOptions = (el: SceneElement): Options => {
   };
 };
 
-const arrowHead = (points: Point[], size: number): [Point, Point, Point] | null => {
+const arrowHead = (points: Point[], size: number, minDist = 4): [Point, Point, Point] | null => {
   if (points.length < 2) return null;
   const end = points[points.length - 1];
   // walk backwards to find a point far enough away for a stable angle
   let prev = points[points.length - 2];
   for (let i = points.length - 2; i >= 0; i--) {
     prev = points[i];
-    if (Math.hypot(end[0] - prev[0], end[1] - prev[1]) > 4) break;
+    if (Math.hypot(end[0] - prev[0], end[1] - prev[1]) > minDist) break;
   }
   const len = Math.hypot(end[0] - prev[0], end[1] - prev[1]);
   if (len < 1) return null;
@@ -62,6 +65,18 @@ const arrowHead = (points: Point[], size: number): [Point, Point, Point] | null 
   ];
 };
 
+export const STICKY_DEFAULT = "#ffec99";
+
+/** SVG path data for a smooth curve through the points. */
+const curvePath = (pts: Point[]) => {
+  const r = (n: number) => Math.round(n * 100) / 100;
+  let d = `M${r(pts[0][0])} ${r(pts[0][1])}`;
+  for (const [, b, c, e] of curveSegments(pts)) {
+    d += ` C${r(b[0])} ${r(b[1])} ${r(c[0])} ${r(c[1])} ${r(e[0])} ${r(e[1])}`;
+  }
+  return d;
+};
+
 export const buildDrawables = (el: SceneElement): Drawable[] => {
   const o = roughOptions(el);
   const { width: w, height: h } = el;
@@ -72,13 +87,25 @@ export const buildDrawables = (el: SceneElement): Drawable[] => {
       return [generator.polygon([[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]], o)];
     case "ellipse":
       return [generator.ellipse(w / 2, h / 2, w, h, o)];
+    case "sticky": {
+      // a soft offset shadow, then the note itself: solid colour, no outline
+      const shadow = generator.rectangle(2, 4, w, h, {
+        ...o, stroke: "none", fill: "rgba(0, 0, 0, 0.12)", fillStyle: "solid", strokeLineDash: undefined,
+      });
+      const note = generator.rectangle(0, 0, w, h, {
+        ...o, stroke: "none", fill: el.backgroundColor === "transparent" ? STICKY_DEFAULT : el.backgroundColor, fillStyle: "solid", strokeLineDash: undefined,
+      });
+      return [shadow, note];
+    }
     case "line":
     case "arrow": {
       const pts = el.points ?? [];
       const lineOpts = { ...o, fill: undefined };
-      const out = [generator.linearPath(pts, lineOpts)];
+      const out = [isCurved(el) ? generator.path(curvePath(pts), lineOpts) : generator.linearPath(pts, lineOpts)];
       if (el.type === "arrow") {
-        const head = arrowHead(pts, 18 + el.strokeWidth * 2);
+        const size = 18 + el.strokeWidth * 2;
+        // on a curve, aim the head along the last stretch of the curve, not its final tiny sample
+        const head = arrowHead(drawnPoints(el), size, isCurved(el) ? size * 0.7 : 4);
         if (head) {
           out.push(generator.linearPath(head, { ...lineOpts, strokeLineDash: undefined }));
         }
@@ -135,13 +162,13 @@ const drawText = (ctx: CanvasRenderingContext2D, el: SceneElement) => {
 };
 
 const drawLabel = (ctx: CanvasRenderingContext2D, el: SceneElement) => {
-  const { lines, height } = getLabelBox(el);
+  const { lines, height, fontSize } = getLabelBox(el);
   ctx.fillStyle = el.strokeColor;
-  ctx.font = fontString(el.fontSize);
+  ctx.font = fontString(fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  const lh = el.fontSize * LINE_HEIGHT;
-  const offset = (lh - el.fontSize) / 2;
+  const lh = fontSize * LINE_HEIGHT;
+  const offset = (lh - fontSize) / 2;
   const top = el.height / 2 - height / 2;
   lines.forEach((line, i) => ctx.fillText(line, el.width / 2, top + i * lh + offset));
 };

@@ -12,8 +12,11 @@ import type {
 import { DEFAULT_STYLE, LINE_HEIGHT } from "./types";
 import {
   HANDLE_CURSORS,
+  STICKY_SIZE,
   applyLabel,
   boundsContain,
+  defaultBow,
+  isCurved,
   detachFromStatic,
   getBindableAt,
   getLabelBox,
@@ -45,6 +48,7 @@ import { sanitizeScene, sanitizeStyle } from "./sanitize";
 import type { AlignMode, DistributeMode } from "./groups";
 import {
   alignSelection,
+  arrangeInGrid,
   distributeSelection,
   expandToGroups,
   groupMembers,
@@ -65,7 +69,7 @@ const MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** Same cap as text in saved drawings (see sanitize.ts). */
 const MAX_PASTED_TEXT = 100_000;
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-import { REPO_URL } from "./config";
+import { REPO_URL, STICKY_COLORS } from "./config";
 
 const TOOLS: { id: Tool; label: string; key: string; num?: string }[] = [
   { id: "hand", label: "Hand (pan)", key: "H" },
@@ -77,6 +81,7 @@ const TOOLS: { id: Tool; label: string; key: string; num?: string }[] = [
   { id: "line", label: "Line", key: "L", num: "6" },
   { id: "freedraw", label: "Draw", key: "P", num: "7" },
   { id: "text", label: "Text", key: "T", num: "8" },
+  { id: "sticky", label: "Sticky note", key: "N", num: "9" },
   { id: "eraser", label: "Eraser", key: "E", num: "0" },
 ];
 
@@ -88,6 +93,7 @@ const TOOL_HINTS: Partial<Record<Tool, string>> = {
   line: "Click and drag · hold Shift to snap angles",
   freedraw: "Click and drag to sketch freely",
   text: "Click anywhere to add text",
+  sticky: "Click to add a note · drag to choose its size",
   eraser: "Drag across elements to erase them",
   hand: "Drag to move around the canvas",
 };
@@ -107,6 +113,7 @@ interface Prefs {
   showGrid: boolean;
   snapToObjects: boolean;
   style: StyleProps;
+  stickyColor: string;
 }
 
 const loadScene = (): SceneElement[] => {
@@ -124,17 +131,20 @@ const loadPrefs = (): Prefs => {
     showGrid: false,
     snapToObjects: true,
     style: DEFAULT_STYLE,
+    stickyColor: STICKY_COLORS[0],
   };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     const saved: unknown = raw ? JSON.parse(raw) : null;
     if (!saved || typeof saved !== "object") return fallback;
-    const { theme, showGrid, snapToObjects, style } = saved as Record<string, unknown>;
+    const { theme, showGrid, snapToObjects, style, stickyColor } = saved as Record<string, unknown>;
     return {
       theme: theme === "dark" || theme === "light" ? theme : fallback.theme,
       showGrid: typeof showGrid === "boolean" ? showGrid : fallback.showGrid,
       snapToObjects: typeof snapToObjects === "boolean" ? snapToObjects : fallback.snapToObjects,
       style: style && typeof style === "object" ? sanitizeStyle(style as Record<string, unknown>) : fallback.style,
+      // reuse the style sanitizer's colour allow-list
+      stickyColor: sanitizeStyle({ backgroundColor: stickyColor }, { ...DEFAULT_STYLE, backgroundColor: fallback.stickyColor }).backgroundColor,
     };
   } catch {
     return fallback;
@@ -193,6 +203,7 @@ export default function App() {
   const [tool, setTool] = useState<Tool>("select");
   const [toolLocked, setToolLocked] = useState(false);
   const [style, setStyle] = useState<StyleProps>(initialPrefs.style);
+  const [stickyColor, setStickyColor] = useState(initialPrefs.stickyColor);
   const [viewport, setViewport] = useState<Viewport>({ scrollX: 0, scrollY: 0, zoom: 1 });
   const [theme, setTheme] = useState<Prefs["theme"]>(initialPrefs.theme);
   const [showGrid, setShowGrid] = useState(initialPrefs.showGrid);
@@ -295,11 +306,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, snapToObjects, style }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, snapToObjects, style, stickyColor }));
     } catch {
       /* ignore */
     }
-  }, [theme, showGrid, snapToObjects, style]);
+  }, [theme, showGrid, snapToObjects, style, stickyColor]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -422,6 +433,9 @@ export default function App() {
         ? { points: [[0, 0]] as Point[] }
         : {}),
     ...(type === "text" ? { text: "", backgroundColor: "transparent" } : {}),
+    ...(type === "sticky"
+      ? { backgroundColor: stickyColor, fillStyle: "solid" as const, strokeStyle: "solid" as const, strokeColor: style.strokeColor }
+      : {}),
   });
 
   const startTextEditing = (el: SceneElement, isNew: boolean) => {
@@ -482,7 +496,8 @@ export default function App() {
     const el = selected[0];
     const pts = el.points ?? [];
     const r = 10 / viewportRef.current.zoom;
-    for (const index of [pts.length - 1, 0]) {
+    // a curve's middle handle bends it
+    for (const index of isCurved(el) ? [pts.length - 1, 0, 1] : [pts.length - 1, 0]) {
       const [px, py] = pts[index];
       if (Math.hypot(p[0] - (el.x + px), p[1] - (el.y + py)) <= r) return { id: el.id, index };
     }
@@ -730,7 +745,7 @@ export default function App() {
                 ...el,
                 x: ox,
                 y: oy,
-                points: [[0, 0], [dx, dy]],
+                points: el.arrowType === "curved" ? [[0, 0], defaultBow([0, 0], [dx, dy]), [dx, dy]] : [[0, 0], [dx, dy]],
                 endBinding,
                 version: el.version + 1,
               });
@@ -805,6 +820,18 @@ export default function App() {
           els.map((el) => {
             if (el.id !== it.id || !el.points) return el;
             const pts = el.points.map(([px, py]) => [el.x + px, el.y + py] as Point);
+            if (it.index !== 0 && it.index !== pts.length - 1) {
+              // a curve's control point: no attaching, just (optionally snapped) movement
+              pts[it.index] = snapP(e, p);
+              const [ox, oy] = pts[0];
+              return syncLinearSize({
+                ...el,
+                x: ox,
+                y: oy,
+                points: pts.map(([px, py]) => [px - ox, py - oy] as Point),
+                version: el.version + 1,
+              });
+            }
             const other = pts[it.index === 0 ? pts.length - 1 : 0];
             let target: Point = p;
             if (e.shiftKey) {
@@ -859,6 +886,17 @@ export default function App() {
             : isConnector(el)
               ? Math.hypot(up[0] - it.origin[0], up[1] - it.origin[1]) < 3
               : el.width < 3 && el.height < 3;
+        if (el.type === "sticky") {
+          // a click places a standard-size note centred on the pointer
+          const placed = tiny
+            ? { ...el, x: it.origin[0] - STICKY_SIZE / 2, y: it.origin[1] - STICKY_SIZE / 2, width: STICKY_SIZE, height: STICKY_SIZE, version: el.version + 1 }
+            : { ...el, width: Math.max(el.width, 40), height: Math.max(el.height, 40) };
+          setElements(els.map((x) => (x.id === el.id ? placed : x)));
+          if (before) pushHistory(before);
+          if (!toolLocked) setTool("select");
+          startTextEditing(placed, false);
+          break;
+        }
         if (tiny) {
           setElements(els.filter((x) => x.id !== it.id));
           break;
@@ -1071,8 +1109,13 @@ export default function App() {
   };
 
   const changeStyle = (patch: Partial<StyleProps>) => {
-    setStyle((s) => ({ ...s, ...patch }));
     const sel = selectedRef.current;
+    const chosen = elementsRef.current.filter((el) => sel.has(el.id));
+    // sticky notes keep their own colour, so picking one doesn't fill the next rectangle
+    const stickyOnly = chosen.length ? chosen.every((el) => el.type === "sticky") : tool === "sticky";
+    const { backgroundColor, ...rest } = patch;
+    if (stickyOnly && backgroundColor) setStickyColor(backgroundColor);
+    setStyle((s) => ({ ...s, ...(stickyOnly ? rest : patch) }));
     if (!sel.size) return;
     commit(
       elementsRef.current.map((el) => {
@@ -1117,6 +1160,11 @@ export default function App() {
 
   const distribute = (mode: DistributeMode) => {
     const next = distributeSelection(elementsRef.current, selectedRef.current, mode);
+    if (next !== elementsRef.current) commit(next);
+  };
+
+  const arrangeGrid = () => {
+    const next = arrangeInGrid(elementsRef.current, selectedRef.current);
     if (next !== elementsRef.current) commit(next);
   };
 
@@ -1212,7 +1260,7 @@ export default function App() {
   // ---------- keyboard & clipboard ----------
 
   const editText = (el: SceneElement) => startTextEditing(el, false);
-  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, toggleSnap, copyAsPng };
+  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, arrangeGrid, toggleSnap, copyAsPng };
   const latest = useRef(actions);
   latest.current = actions;
 
@@ -1253,6 +1301,7 @@ export default function App() {
         // e.code, because Alt changes the typed character on macOS
         if (e.code === "KeyH") { e.preventDefault(); a.distribute("horizontal"); return; }
         if (e.code === "KeyV") { e.preventDefault(); a.distribute("vertical"); return; }
+        if (e.code === "KeyA") { e.preventDefault(); a.arrangeGrid(); return; }
         if (e.code === "KeyS") { e.preventDefault(); a.toggleSnap(); return; }
         if (e.code === "KeyC" && e.shiftKey) { e.preventDefault(); a.copyAsPng(); return; }
         if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.navigateFlow(DIRECTION_KEYS[key]); }
@@ -1335,6 +1384,7 @@ export default function App() {
       const [left, top] = sceneToScreen(box.cx - box.maxWidth / 2, box.cy - box.height / 2, viewport);
       return {
         ...base,
+        font: fontString(box.fontSize * viewport.zoom),
         left,
         top,
         width: box.maxWidth * viewport.zoom,
@@ -1497,7 +1547,7 @@ export default function App() {
             tool === "text" ||
             selectedElements.some((el) => el.type === "text" || (isContainer(el) && !!el.text))
           }
-          style={selectedElements[0] ?? style}
+          style={selectedElements[0] ?? (tool === "sticky" ? { ...style, backgroundColor: stickyColor } : style)}
           hasSelection={selectedElements.length > 0}
           onChange={changeStyle}
           onReorder={reorder}
@@ -1507,6 +1557,7 @@ export default function App() {
           onUngroup={ungroupSelected}
           onAlign={align}
           onDistribute={distribute}
+          onArrangeGrid={arrangeGrid}
           onDuplicate={duplicateSelected}
           onDelete={deleteSelected}
         />

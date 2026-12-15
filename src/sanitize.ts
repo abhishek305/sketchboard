@@ -8,10 +8,10 @@ import { DEFAULT_STYLE } from "./types";
  * keep the board broken on reload. This is also where older formats are migrated.
  */
 
-const ELEMENT_TYPES: readonly ElementType[] = ["rectangle", "diamond", "ellipse", "line", "arrow", "freedraw", "text"];
+const ELEMENT_TYPES: readonly ElementType[] = ["rectangle", "diamond", "ellipse", "line", "arrow", "freedraw", "text", "sticky"];
 const FILL_STYLES: readonly FillStyle[] = ["hachure", "cross-hatch", "solid"];
 const STROKE_STYLES: readonly StrokeStyle[] = ["solid", "dashed", "dotted"];
-const ARROW_TYPES: readonly ArrowType[] = ["straight", "elbow"];
+const ARROW_TYPES: readonly ArrowType[] = ["straight", "elbow", "curved"];
 
 const MAX_COORD = 1e7;
 const MAX_POINTS = 50_000;
