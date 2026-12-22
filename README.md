@@ -6,7 +6,9 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 
 - **Tools:** rectangle, diamond, ellipse, arrow, line, freehand draw, text, sticky note, eraser, hand (pan)
 - **Sticky notes:** press `N` and click to drop a note, or drag to size it. Pick from six note colours, and the text shrinks to fit as you type. `Alt + A` arranges a selection of notes (or anything else) into a tidy grid
-- **Styling:** stroke & background colors (plus custom picker), hachure / cross-hatch / solid fills, stroke width, solid / dashed / dotted strokes, sloppiness, font size, opacity
+- **Styling:** stroke & background colors (plus custom picker), hachure / cross-hatch / solid fills, stroke width, solid / dashed / dotted strokes, sloppiness, font (hand-drawn, normal or code), font size, opacity
+- **Sketch or polished, same file:** the *Architect* sloppiness draws crisp single lines, and one command (`Ctrl/⌘ + K` → "clean style") switches the whole board, or just the selection, to clean lines, solid fills and a normal font. Switch back to hand-drawn just as easily
+- **Command palette:** `Ctrl/⌘ + K` opens a searchable list of every action with its shortcut, with fuzzy matching (type `expsvg` for Export SVG). It also finds text on the canvas; `Ctrl/⌘ + F` searches text only and jumps to the match
 - **Connected diagrams:** arrows and lines attach to shapes and follow them when you move or resize; drag an arrow's end onto a shape to attach it
 - **Flowcharts in seconds:** select a shape and click a **+** on any side (or press `Ctrl/⌘` + arrow key) to add a connected copy with an arrow and start typing its label; `Alt` + arrow keys jump between connected shapes
 - **Elbow and curved arrows:** switch any arrow or line to right-angled routing or a smooth curve in the style panel. Drag a curved arrow's middle handle to bend it; the bend keeps its shape when attached shapes move. Quick-add connectors are elbow by default
@@ -22,7 +24,7 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 
 1. **Pick a tool** from the top toolbar, or press its key (`R` rectangle, `D` diamond, `O` ellipse, `A` arrow, `L` line, `P` draw, `T` text, `N` sticky note, `E` eraser, `V` select, `H` hand).
 2. **Click and drag** on the canvas to draw. Hold `Shift` for squares, circles and 15° angle snapping.
-3. **Style it** in the left panel: colours, fill, stroke width/style, sloppiness, font size and opacity. Changes apply to the selection and become the default for new shapes.
+3. **Style it** in the left panel: colours, fill, stroke width/style, sloppiness, font, font size and opacity. Changes apply to the selection and become the default for new shapes.
 4. **Select and edit** with `V`: click a shape, drag a box to select several, drag to move, pull the handles to resize, `Alt` + drag to duplicate. Double-click text to edit it, or double-click a shape to give it a label.
 5. **Connect shapes**: draw an arrow (`A`) from one shape to another. Both ends attach and stay attached when you move things around. Select an arrow and drag either end to re-attach it. To build a flowchart fast, select a shape and click a **+** next to it (or press `Ctrl/⌘` + an arrow key): you get a connected shape, ready for its label.
 6. **Tidy up**: select a few things and press `Ctrl/⌘` + `G` to group them. With two or more selected, use the **Align** buttons in the left panel (or `Ctrl/⌘` + `Shift` + an arrow key) to line them up, and with three or more, distribute them evenly (`Alt` + `H` / `Alt` + `V`). `Alt` + `A` lays the selection out in a neat grid, which is handy after a brainstorm with sticky notes.
@@ -30,7 +32,7 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 8. **Move around**: scroll to pan, `Ctrl/⌘` + scroll to zoom, `Space` + drag to pan, `Shift` + `1` to fit everything on screen.
 9. **Keep your work**: everything autosaves in your browser. Use **Menu → Save to file** to download a `.sketchboard.json` you can reopen later with **Menu → Open**, or **Export PNG** / **Export SVG** for an image. **Copy as PNG** (`Shift` + `Alt` + `C`) puts the selection, or the whole drawing, on the clipboard.
 
-Press `?` in the app for the full shortcut list.
+Can't remember where something is? Press `Ctrl/⌘` + `K` and type what you want, or `Ctrl/⌘` + `F` to find text on the board. Press `?` in the app for the full shortcut list.
 
 > Drawings are stored in your browser's local storage. Clearing site data or switching browsers/devices will not carry them over, so save to a file for anything important.
 
@@ -67,6 +69,7 @@ Sketchboard is a static site, so any static host works. On Vercel, import the re
 | `src/geometry.ts` | Coordinates, bounds, hit testing, resize math |
 | `src/PropertiesPanel.tsx` | Style panel for the active tool / selection |
 | `src/HelpDialog.tsx` | Keyboard shortcut reference |
+| `src/CommandPalette.tsx` | Command palette and find-on-canvas |
 | `src/groups.ts` | Grouping, alignment and distribution |
 | `src/snapping.ts` | Object and grid snapping, smart guides |
 | `src/sanitize.ts` | Validation and migration of loaded, opened and pasted scenes |

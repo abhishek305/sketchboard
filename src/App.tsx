@@ -44,6 +44,8 @@ import { exportToSvg } from "./svgExport";
 import { Icons } from "./icons";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { HelpDialog } from "./HelpDialog";
+import type { Command } from "./CommandPalette";
+import { CommandPalette } from "./CommandPalette";
 import { sanitizeScene, sanitizeStyle } from "./sanitize";
 import type { AlignMode, DistributeMode } from "./groups";
 import {
@@ -215,6 +217,7 @@ export default function App() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [paletteMode, setPaletteMode] = useState<"commands" | "find" | null>(null);
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [cursor, setCursor] = useState("default");
   const [isInteracting, setIsInteracting] = useState(false);
@@ -332,7 +335,7 @@ export default function App() {
       if (els.some((e) => e.type === "text")) {
         setElements(
           els.map((e) =>
-            e.type === "text" ? { ...e, ...measureText(e.text ?? "", e.fontSize), version: e.version + 1 } : e,
+            e.type === "text" ? { ...e, ...measureText(e.text ?? "", e.fontSize, e.fontFamily), version: e.version + 1 } : e,
           ),
         );
       }
@@ -634,7 +637,7 @@ export default function App() {
       }
       case "text": {
         const el = newElement("text", p[0], p[1] - (style.fontSize * LINE_HEIGHT) / 2);
-        Object.assign(el, measureText("", el.fontSize));
+        Object.assign(el, measureText("", el.fontSize, el.fontFamily));
         interaction.current = { kind: "none" };
         // keep the canvas from taking focus away from the new textarea
         e.preventDefault();
@@ -944,7 +947,7 @@ export default function App() {
       startTextEditing(container, false);
     } else if (!hit) {
       const el = newElement("text", p[0], p[1] - (style.fontSize * LINE_HEIGHT) / 2);
-      Object.assign(el, measureText("", el.fontSize));
+      Object.assign(el, measureText("", el.fontSize, el.fontFamily));
       startTextEditing(el, true);
     }
   };
@@ -1081,7 +1084,7 @@ export default function App() {
   const pasteText = (raw: string) => {
     const text = raw.slice(0, MAX_PASTED_TEXT);
     const [x, y] = screenToScene(lastPointer.current[0], lastPointer.current[1], viewportRef.current);
-    const el = { ...newElement("text", x, y), text, ...measureText(text, style.fontSize) };
+    const el = { ...newElement("text", x, y), text, ...measureText(text, style.fontSize, style.fontFamily) };
     commit([...elementsRef.current, el]);
     setSelected(new Set([el.id]));
   };
@@ -1123,9 +1126,9 @@ export default function App() {
         const next = { ...el, ...patch, version: el.version + 1 };
         if (el.type === "text") {
           next.backgroundColor = "transparent";
-          if (patch.fontSize) Object.assign(next, measureText(el.text ?? "", patch.fontSize));
+          if (patch.fontSize || patch.fontFamily) Object.assign(next, measureText(el.text ?? "", next.fontSize, next.fontFamily));
         }
-        if (isContainer(el) && el.text && patch.fontSize) return applyLabel(next, el.text);
+        if (isContainer(el) && el.text && (patch.fontSize || patch.fontFamily)) return applyLabel(next, el.text);
         return next;
       }),
     );
@@ -1257,10 +1260,51 @@ export default function App() {
     setCursor(t === "hand" ? "grab" : t === "text" ? "text" : t === "select" ? "default" : "crosshair");
   };
 
+  // ---------- clean / hand-drawn style ----------
+
+  /** Restyles the selection, or the whole board when nothing is selected. */
+  const setBoardStyle = (clean: boolean) => {
+    const sel = selectedRef.current;
+    const all = sel.size === 0;
+    if (!elementsRef.current.length) return;
+    const patch = (el: SceneElement): SceneElement => {
+      const next: SceneElement = {
+        ...el,
+        roughness: clean ? 0 : 1,
+        fontFamily: clean ? "normal" : "hand",
+        version: el.version + 1,
+      };
+      if (clean && el.fillStyle !== "solid" && el.backgroundColor !== "transparent") next.fillStyle = "solid";
+      if (el.type === "text") Object.assign(next, measureText(el.text ?? "", next.fontSize, next.fontFamily));
+      if (isContainer(el) && el.text) return applyLabel(next, el.text);
+      return next;
+    };
+    commit(elementsRef.current.map((el) => (all || sel.has(el.id) ? patch(el) : el)));
+    setStyle((st) => ({ ...st, roughness: clean ? 0 : 1, fontFamily: clean ? "normal" : "hand" }));
+    showToast(`${all ? "Whole board" : "Selection"} switched to ${clean ? "clean" : "hand-drawn"} style`);
+  };
+
+  // ---------- command palette & find ----------
+
+  /** Selects an element and scrolls it into the middle of the screen. */
+  const jumpTo = (el: SceneElement) => {
+    const b = getElementBounds(el);
+    const { zoom } = viewportRef.current;
+    setViewport({ zoom, scrollX: size.w / 2 / zoom - (b.x1 + b.x2) / 2, scrollY: size.h / 2 / zoom - (b.y1 + b.y2) / 2 });
+    setTool("select");
+    setSelected(new Set([el.id]));
+  };
+
+  const openPalette = (mode: "commands" | "find") => {
+    setMenuOpen(false);
+    setHelpOpen(false);
+    setPaletteMode(mode);
+  };
+
   // ---------- keyboard & clipboard ----------
 
   const editText = (el: SceneElement) => startTextEditing(el, false);
-  const actions = { undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, arrangeGrid, toggleSnap, copyAsPng };
+  const actions = { openPalette, undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, arrangeGrid, toggleSnap, copyAsPng };
   const latest = useRef(actions);
   latest.current = actions;
 
@@ -1292,6 +1336,8 @@ export default function App() {
         else if (key === "0") { e.preventDefault(); a.zoomAt([window.innerWidth / 2, window.innerHeight / 2], 1); }
         else if (e.code === "BracketRight") { e.preventDefault(); a.reorder(e.shiftKey ? "front" : "forward"); }
         else if (e.code === "BracketLeft") { e.preventDefault(); a.reorder(e.shiftKey ? "back" : "backward"); }
+        else if (key === "k") { e.preventDefault(); a.openPalette("commands"); }
+        else if (key === "f") { e.preventDefault(); a.openPalette("find"); }
         else if (key === "g") { e.preventDefault(); if (e.shiftKey) a.ungroupSelected(); else a.groupSelected(); }
         else if (e.shiftKey && ALIGN_KEYS[key]) { e.preventDefault(); a.align(ALIGN_KEYS[key]); }
         else if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.quickAdd(DIRECTION_KEYS[key]); }
@@ -1374,7 +1420,7 @@ export default function App() {
   /** Positions the text editor over free text, or centred inside a shape for labels. */
   const textEditorStyle = (el: SceneElement): React.CSSProperties => {
     const base: React.CSSProperties = {
-      font: fontString(el.fontSize * viewport.zoom),
+      font: fontString(el.fontSize * viewport.zoom, el.fontFamily),
       lineHeight: LINE_HEIGHT,
       color: el.strokeColor,
       opacity: el.opacity / 100,
@@ -1384,7 +1430,7 @@ export default function App() {
       const [left, top] = sceneToScreen(box.cx - box.maxWidth / 2, box.cy - box.height / 2, viewport);
       return {
         ...base,
-        font: fontString(box.fontSize * viewport.zoom),
+        font: fontString(box.fontSize * viewport.zoom, el.fontFamily),
         left,
         top,
         width: box.maxWidth * viewport.zoom,
@@ -1403,6 +1449,54 @@ export default function App() {
       height: el.height * viewport.zoom,
     };
   };
+  const MOD = isMac ? "⌘" : "Ctrl";
+  const hasSel = selectedElements.length > 0;
+  const paletteCommands: Command[] = paletteMode !== "commands" ? [] : [
+    ...TOOLS.map((t) => ({ id: `tool-${t.id}`, section: "Tools", label: `${t.label} tool`, shortcut: t.key, run: () => selectTool(t.id) })),
+    { id: "lock", section: "Tools", label: toolLocked ? "Release tool lock" : "Keep tool active after drawing", shortcut: "Q", run: () => setToolLocked((v) => !v) },
+    { id: "undo", section: "Edit", label: "Undo", shortcut: `${MOD} Z`, run: undo },
+    { id: "redo", section: "Edit", label: "Redo", shortcut: `${MOD} Shift Z`, run: redo },
+    { id: "select-all", section: "Edit", label: "Select all", shortcut: `${MOD} A`, run: () => { setTool("select"); setSelected(new Set(elementsRef.current.map((el) => el.id))); } },
+    ...(hasSel
+      ? [
+          { id: "duplicate", section: "Edit", label: "Duplicate selection", shortcut: `${MOD} D`, run: duplicateSelected },
+          { id: "delete", section: "Edit", label: "Delete selection", shortcut: "Delete", keywords: "remove", run: deleteSelected },
+          { id: "front", section: "Arrange", label: "Bring to front", shortcut: `${MOD} Shift ]`, keywords: "layer order", run: () => reorder("front") },
+          { id: "back", section: "Arrange", label: "Send to back", shortcut: `${MOD} Shift [`, keywords: "layer order", run: () => reorder("back") },
+          { id: "group", section: "Arrange", label: "Group selection", shortcut: `${MOD} G`, run: groupSelected },
+          { id: "ungroup", section: "Arrange", label: "Ungroup", shortcut: `${MOD} Shift G`, run: ungroupSelected },
+          { id: "align-left", section: "Arrange", label: "Align left", shortcut: `${MOD} Shift ←`, run: () => align("left") },
+          { id: "align-right", section: "Arrange", label: "Align right", shortcut: `${MOD} Shift →`, run: () => align("right") },
+          { id: "align-top", section: "Arrange", label: "Align top", shortcut: `${MOD} Shift ↑`, run: () => align("top") },
+          { id: "align-bottom", section: "Arrange", label: "Align bottom", shortcut: `${MOD} Shift ↓`, run: () => align("bottom") },
+          { id: "align-cx", section: "Arrange", label: "Align centres horizontally", run: () => align("centerX") },
+          { id: "align-cy", section: "Arrange", label: "Align centres vertically", run: () => align("centerY") },
+          { id: "dist-h", section: "Arrange", label: "Distribute horizontally", shortcut: "Alt H", keywords: "spacing", run: () => distribute("horizontal") },
+          { id: "dist-v", section: "Arrange", label: "Distribute vertically", shortcut: "Alt V", keywords: "spacing", run: () => distribute("vertical") },
+          { id: "grid-arrange", section: "Arrange", label: "Arrange in a grid", shortcut: "Alt A", keywords: "tidy layout", run: arrangeGrid },
+        ]
+      : []),
+    { id: "clean", section: "Style", label: hasSel ? "Clean style for selection" : "Clean style for whole board", keywords: "architect crisp normal font solid sans", run: () => setBoardStyle(true) },
+    { id: "hand", section: "Style", label: hasSel ? "Hand-drawn style for selection" : "Hand-drawn style for whole board", keywords: "sketchy rough artist kalam", run: () => setBoardStyle(false) },
+    { id: "font-hand", section: "Style", label: "Font: hand-drawn", run: () => changeStyle({ fontFamily: "hand" }) },
+    { id: "font-normal", section: "Style", label: "Font: normal", keywords: "sans serif", run: () => changeStyle({ fontFamily: "normal" }) },
+    { id: "font-code", section: "Style", label: "Font: code", keywords: "monospace", run: () => changeStyle({ fontFamily: "code" }) },
+    { id: "find", section: "View", label: "Find text on canvas", shortcut: `${MOD} F`, keywords: "search", run: () => setTimeout(() => openPalette("find")) },
+    { id: "fit", section: "View", label: "Zoom to fit", shortcut: "Shift 1", run: zoomToFit },
+    { id: "zoom-reset", section: "View", label: "Reset zoom to 100%", shortcut: `${MOD} 0`, run: () => zoomAt([size.w / 2, size.h / 2], 1) },
+    { id: "theme", section: "View", label: theme === "dark" ? "Light mode" : "Dark mode", keywords: "theme", run: () => setTheme(theme === "dark" ? "light" : "dark") },
+    { id: "grid", section: "View", label: showGrid ? "Hide grid" : "Show grid", run: () => setShowGrid((v) => !v) },
+    { id: "snap", section: "View", label: snapToObjects ? "Turn off snapping" : "Turn on snapping", shortcut: "Alt S", keywords: "magnet guides", run: toggleSnap },
+    { id: "help", section: "View", label: "Help & keyboard shortcuts", shortcut: "?", run: () => setHelpOpen(true) },
+    { id: "open", section: "File", label: "Open file…", keywords: "load import", run: () => fileInputRef.current?.click() },
+    { id: "save", section: "File", label: "Save to file", keywords: "download json", run: saveToFile },
+    { id: "png", section: "File", label: "Export PNG", keywords: "image download", run: exportPng },
+    { id: "svg", section: "File", label: "Export SVG", keywords: "vector download", run: exportSvg },
+    { id: "copy-png", section: "File", label: "Copy as PNG", shortcut: "Shift Alt C", keywords: "clipboard image", run: copyAsPng },
+    { id: "transparent", section: "File", label: transparentExport ? "Export with background" : "Export with transparent background", run: () => setTransparentExport((v) => !v) },
+    { id: "clear", section: "File", label: "Clear canvas", keywords: "reset delete all", run: clearCanvas },
+  ];
+
   const showPanel = selectedElements.length > 0 || !["select", "hand", "eraser"].includes(tool);
   const panelTypes: ElementType[] = selectedElements.length
     ? [...new Set(selectedElements.map((e) => e.type))]
@@ -1439,7 +1533,7 @@ export default function App() {
                   ? el
                   : isContainer(el)
                     ? applyLabel(el, text)
-                    : { ...el, text, ...measureText(text, el.fontSize), version: el.version + 1 },
+                    : { ...el, text, ...measureText(text, el.fontSize, el.fontFamily), version: el.version + 1 },
               ),
             );
           }}
@@ -1489,6 +1583,12 @@ export default function App() {
             </button>
             <button role="menuitem" aria-pressed={snapToObjects} onClick={() => { toggleSnap(); setMenuOpen(false); }}>
               {Icons.magnet} {snapToObjects ? "Turn off snapping" : "Turn on snapping"}
+            </button>
+            <button role="menuitem" onClick={() => openPalette("commands")}>
+              {Icons.search} Command palette <kbd className="menu-kbd">{isMac ? "⌘" : "Ctrl"} K</kbd>
+            </button>
+            <button role="menuitem" onClick={() => openPalette("find")}>
+              {Icons.search} Find on canvas <kbd className="menu-kbd">{isMac ? "⌘" : "Ctrl"} F</kbd>
             </button>
             <button role="menuitem" onClick={() => { setHelpOpen(true); setMenuOpen(false); }}>
               {Icons.help} Help & shortcuts
@@ -1612,6 +1712,16 @@ export default function App() {
       )}
 
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+      {paletteMode && (
+        <CommandPalette
+          key={paletteMode}
+          mode={paletteMode}
+          commands={paletteCommands}
+          elements={elements}
+          onJump={jumpTo}
+          onClose={() => setPaletteMode(null)}
+        />
+      )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

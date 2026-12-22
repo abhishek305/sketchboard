@@ -45,6 +45,8 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Toggle snapping to shapes", ["Alt S"]],
       ["Skip snapping while dragging", [`Hold ${MOD}`]],
       ["Copy as PNG", ["Shift Alt C"]],
+      ["Font: hand-drawn, normal or code", ["Properties panel"]],
+      ["Clean or hand-drawn style for the board", [`${MOD} K`, "then type “clean”"]],
     ],
   },
   {
@@ -54,6 +56,8 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Zoom", [`${MOD} + scroll`, `${MOD} +`, `${MOD} −`]],
       ["Reset zoom", [`${MOD} 0`]],
       ["Zoom to fit", ["Shift 1"]],
+      ["Command palette (every action)", [`${MOD} K`]],
+      ["Find text on the canvas", [`${MOD} F`]],
       ["This dialog", ["?"]],
     ],
   },

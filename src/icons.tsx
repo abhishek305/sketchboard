@@ -171,6 +171,12 @@ export const Icons = {
       <path d="M9 4V3h6v1M9 10h6M9 14h6" />
     </Svg>
   ),
+  search: (
+    <Svg>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l4.5 4.5" />
+    </Svg>
+  ),
   help: (
     <Svg>
       <circle cx="12" cy="12" r="9" />

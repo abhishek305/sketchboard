@@ -42,6 +42,7 @@ Open http://localhost:5173. The dev server reloads as you edit.
 | `src/geometry.ts` | Coordinate conversion, bounds, hit testing, resize math |
 | `src/PropertiesPanel.tsx` | Style controls for the current tool or selection |
 | `src/HelpDialog.tsx` | Keyboard shortcut reference |
+| `src/CommandPalette.tsx` | Command palette (Ctrl/⌘ K) and find on canvas (Ctrl/⌘ F); add new actions to `paletteCommands` in `App.tsx` |
 | `src/groups.ts` | Grouping, alignment and distribution |
 | `src/sanitize.ts` | Validates (and migrates) every scene loaded from storage, files or the clipboard |
 | `src/types.ts` | Element and style types, defaults |
