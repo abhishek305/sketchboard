@@ -1,6 +1,6 @@
 import rough from "roughjs";
 import type { SceneElement } from "./types";
-import { FONT_FAMILY, LINE_HEIGHT } from "./types";
+import { LINE_HEIGHT, fontFamilyCss } from "./types";
 import { getCommonBounds, getLabelBox, isContainer } from "./geometry";
 import { buildDrawables } from "./renderer";
 
@@ -65,7 +65,7 @@ export const exportToSvg = (
       const t = doc.createElementNS(SVG_NS, "text");
       t.setAttribute("x", String(x));
       t.setAttribute("y", String(top + i * lh + lh / 2));
-      t.setAttribute("font-family", FONT_FAMILY);
+      t.setAttribute("font-family", fontFamilyCss(el.fontFamily));
       t.setAttribute("font-size", String(fontSize));
       t.setAttribute("fill", el.strokeColor);
       t.setAttribute("text-anchor", anchor);

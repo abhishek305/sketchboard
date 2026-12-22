@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import type { ArrowType, ElementType, FillStyle, StrokeStyle, StyleProps } from "./types";
+import type { ArrowType, ElementType, FillStyle, FontFamily, StrokeStyle, StyleProps } from "./types";
+import { FONT_FAMILIES } from "./types";
 import { Icons } from "./icons";
 import { STICKY_COLORS } from "./config";
 import type { AlignMode, DistributeMode } from "./groups";
@@ -229,7 +230,7 @@ export function PropertiesPanel({
             value={style.roughness}
             onPick={(v) => onChange({ roughness: v })}
             options={[
-              { value: 0, label: sloppy("M3 14C7 6 12 6 17 10"), title: "Architect" },
+              { value: 0, label: sloppy("M3 14C7 6 12 6 17 10"), title: "Architect (clean lines)" },
               { value: 1, label: sloppy("M3 14C6 7 9 8 11 9s4 0 6-2"), title: "Artist" },
               { value: 2, label: sloppy("M3 14c2-6 3-2 5-5s2 3 4 0 3-3 5-2"), title: "Cartoonist" },
             ]}
@@ -246,6 +247,20 @@ export function PropertiesPanel({
               { value: "straight", label: sloppy("M3 17L17 3"), title: "Straight" },
               { value: "elbow", label: sloppy("M3 16h7V4h7"), title: "Elbow (right angles)" },
               { value: "curved", label: sloppy("M3 17C4 8 9 4 17 3"), title: "Curved (drag the middle handle to bend)" },
+            ]}
+          />
+        </Section>
+      )}
+
+      {showFontSize && (
+        <Section title="Font">
+          <Choice<FontFamily>
+            value={style.fontFamily ?? "hand"}
+            onPick={(v) => onChange({ fontFamily: v })}
+            options={[
+              { value: "hand", label: <span style={{ fontFamily: FONT_FAMILIES.hand }}>Aa</span>, title: "Hand-drawn" },
+              { value: "normal", label: <span style={{ fontFamily: FONT_FAMILIES.normal }}>Aa</span>, title: "Normal" },
+              { value: "code", label: <span style={{ fontFamily: FONT_FAMILIES.code }}>{"</>"}</span>, title: "Code (monospace)" },
             ]}
           />
         </Section>

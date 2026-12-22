@@ -13,6 +13,7 @@ export type Tool = "select" | "hand" | "eraser" | ElementType;
 export type FillStyle = "hachure" | "cross-hatch" | "solid";
 export type StrokeStyle = "solid" | "dashed" | "dotted";
 export type ArrowType = "straight" | "elbow" | "curved";
+export type FontFamily = "hand" | "normal" | "code";
 
 export type Point = [number, number];
 
@@ -27,6 +28,8 @@ export interface StyleProps {
   fontSize: number;
   /** Lines and arrows: straight, right-angled routing, or a smooth curve. Missing on older drawings = straight. */
   arrowType?: ArrowType;
+  /** Text and labels: hand-drawn, a clean sans-serif or monospace. Missing on older drawings = hand. */
+  fontFamily?: FontFamily;
 }
 
 export interface SceneElement extends StyleProps {
@@ -74,7 +77,14 @@ export const DEFAULT_STYLE: StyleProps = {
   opacity: 100,
   fontSize: 24,
   arrowType: "straight",
+  fontFamily: "hand",
 };
 
-export const FONT_FAMILY = "Kalam, 'Comic Sans MS', cursive";
+export const FONT_FAMILIES: Record<FontFamily, string> = {
+  hand: "Kalam, 'Comic Sans MS', cursive",
+  normal: "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+  code: "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
+};
+export const FONT_FAMILY = FONT_FAMILIES.hand;
+export const fontFamilyCss = (f?: FontFamily) => FONT_FAMILIES[f ?? "hand"] ?? FONT_FAMILY;
 export const LINE_HEIGHT = 1.25;

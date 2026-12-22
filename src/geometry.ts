@@ -1,5 +1,5 @@
-import type { Bounds, HandleId, Point, SceneElement, Viewport } from "./types";
-import { FONT_FAMILY, LINE_HEIGHT } from "./types";
+import type { Bounds, FontFamily, HandleId, Point, SceneElement, Viewport } from "./types";
+import { LINE_HEIGHT, fontFamilyCss } from "./types";
 
 export const randomId = () =>
   Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -37,12 +37,12 @@ export const sceneToScreen = (x: number, y: number, vp: Viewport): Point => [
 // ---------- text measuring ----------
 
 let measureCtx: CanvasRenderingContext2D | null = null;
-export const fontString = (size: number) => `${size}px ${FONT_FAMILY}`;
+export const fontString = (size: number, family?: FontFamily) => `${size}px ${fontFamilyCss(family)}`;
 
-export const measureText = (text: string, fontSize: number) => {
+export const measureText = (text: string, fontSize: number, family?: FontFamily) => {
   if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
   const ctx = measureCtx!;
-  ctx.font = fontString(fontSize);
+  ctx.font = fontString(fontSize, family);
   const lines = text.split("\n");
   const width = Math.max(
     fontSize * 0.5,
@@ -298,7 +298,7 @@ export const resizeElements = (
     if (el.type === "text") {
       const scale = handle === "e" || handle === "w" ? Math.abs(sx) : Math.abs(sy);
       const fontSize = Math.max(4, el.fontSize * scale);
-      const size = measureText(el.text ?? "", fontSize);
+      const size = measureText(el.text ?? "", fontSize, el.fontFamily);
       const nx = Math.min(fx(el.x), fx(el.x + el.width));
       const ny = Math.min(fy(el.y), fy(el.y + el.height));
       return { ...el, x: nx, y: ny, fontSize, ...size, version: el.version + 1 };
@@ -328,10 +328,10 @@ export const snapAngle = (dx: number, dy: number): Point => {
 const LABEL_PADDING = 10;
 
 /** Wraps text to a maximum width, breaking long words if needed. */
-export const wrapText = (text: string, fontSize: number, maxWidth: number): string[] => {
+export const wrapText = (text: string, fontSize: number, maxWidth: number, family?: FontFamily): string[] => {
   if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
   const ctx = measureCtx!;
-  ctx.font = fontString(fontSize);
+  ctx.font = fontString(fontSize, family);
   const out: string[] = [];
   for (const para of text.split("\n")) {
     let line = "";
@@ -371,16 +371,16 @@ const labelCache = new Map<string, { lines: string[]; fontSize: number }>();
 /** Wraps a label; sticky notes shrink their font (down to a minimum) until the text fits. */
 const layoutLabel = (el: SceneElement, maxWidth: number) => {
   const text = el.text ?? "";
-  if (el.type !== "sticky") return { lines: wrapText(text, el.fontSize, maxWidth), fontSize: el.fontSize };
-  const key = `${el.fontSize}|${maxWidth}|${el.height}|${text}`;
+  if (el.type !== "sticky") return { lines: wrapText(text, el.fontSize, maxWidth, el.fontFamily), fontSize: el.fontSize };
+  const key = `${el.fontFamily ?? "hand"}|${el.fontSize}|${maxWidth}|${el.height}|${text}`;
   const hit = labelCache.get(key);
   if (hit) return hit;
   const room = el.height - STICKY_PADDING * 2;
   let fontSize = el.fontSize;
-  let lines = wrapText(text, fontSize, maxWidth);
+  let lines = wrapText(text, fontSize, maxWidth, el.fontFamily);
   while (fontSize > STICKY_MIN_FONT && lines.length * fontSize * LINE_HEIGHT > room) {
     fontSize = Math.max(STICKY_MIN_FONT, fontSize - 2);
-    lines = wrapText(text, fontSize, maxWidth);
+    lines = wrapText(text, fontSize, maxWidth, el.fontFamily);
   }
   if (labelCache.size > 500) labelCache.clear();
   const out = { lines, fontSize };

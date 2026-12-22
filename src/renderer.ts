@@ -35,7 +35,9 @@ const roughOptions = (el: SceneElement): Options => {
     strokeWidth: el.strokeWidth,
     roughness: el.roughness,
     strokeLineDash: dash,
-    disableMultiStroke: el.strokeStyle !== "solid",
+    // Architect (roughness 0) is the clean style: one crisp stroke, no doubled lines
+    disableMultiStroke: el.strokeStyle !== "solid" || el.roughness === 0,
+    disableMultiStrokeFill: el.roughness === 0,
     fill: el.backgroundColor !== "transparent" ? el.backgroundColor : undefined,
     fillStyle: el.fillStyle,
     fillWeight: el.strokeWidth / 2,
@@ -153,7 +155,7 @@ const drawFreedraw = (ctx: CanvasRenderingContext2D, el: SceneElement) => {
 
 const drawText = (ctx: CanvasRenderingContext2D, el: SceneElement) => {
   ctx.fillStyle = el.strokeColor;
-  ctx.font = fontString(el.fontSize);
+  ctx.font = fontString(el.fontSize, el.fontFamily);
   ctx.textBaseline = "top";
   const lines = (el.text ?? "").split("\n");
   const lh = el.fontSize * LINE_HEIGHT;
@@ -164,7 +166,7 @@ const drawText = (ctx: CanvasRenderingContext2D, el: SceneElement) => {
 const drawLabel = (ctx: CanvasRenderingContext2D, el: SceneElement) => {
   const { lines, height, fontSize } = getLabelBox(el);
   ctx.fillStyle = el.strokeColor;
-  ctx.font = fontString(fontSize);
+  ctx.font = fontString(fontSize, el.fontFamily);
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
   const lh = fontSize * LINE_HEIGHT;

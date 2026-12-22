@@ -1,4 +1,4 @@
-import type { ArrowType, ElementType, FillStyle, Point, SceneElement, StyleProps, StrokeStyle } from "./types";
+import type { ArrowType, ElementType, FillStyle, FontFamily, Point, SceneElement, StyleProps, StrokeStyle } from "./types";
 import { DEFAULT_STYLE } from "./types";
 
 /**
@@ -12,6 +12,7 @@ const ELEMENT_TYPES: readonly ElementType[] = ["rectangle", "diamond", "ellipse"
 const FILL_STYLES: readonly FillStyle[] = ["hachure", "cross-hatch", "solid"];
 const STROKE_STYLES: readonly StrokeStyle[] = ["solid", "dashed", "dotted"];
 const ARROW_TYPES: readonly ArrowType[] = ["straight", "elbow", "curved"];
+const FONT_FAMILY_KEYS: readonly FontFamily[] = ["hand", "normal", "code"];
 
 const MAX_COORD = 1e7;
 const MAX_POINTS = 50_000;
@@ -55,6 +56,7 @@ export const sanitizeStyle = (raw: Record<string, unknown>, base: StyleProps = D
   opacity: num(raw.opacity, base.opacity, 0, 100),
   fontSize: num(raw.fontSize, base.fontSize, 4, 400),
   arrowType: oneOf(raw.arrowType, ARROW_TYPES, base.arrowType ?? "straight"),
+  fontFamily: oneOf(raw.fontFamily, FONT_FAMILY_KEYS, base.fontFamily ?? "hand"),
 });
 
 /** Rebuilds one element from untrusted data, or returns null if it can't be used. */
