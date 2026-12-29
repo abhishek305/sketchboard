@@ -9,7 +9,9 @@ import type {
   Tool,
   Viewport,
 } from "./types";
-import { DEFAULT_STYLE, LINE_HEIGHT } from "./types";
+import { describeElement, describeStop, navigationStops } from "./a11y";
+import { DEFAULT_STYLE, GRID_STYLES, LINE_HEIGHT } from "./types";
+import type { GridStyle } from "./types";
 import {
   HANDLE_CURSORS,
   STICKY_SIZE,
@@ -110,9 +112,12 @@ type Interaction =
   | { kind: "erase"; last: Point }
   | { kind: "point"; id: string; index: number };
 
+const PAPER_LABELS: Record<GridStyle, string> = { grid: "Grid", dots: "Dots", lined: "Lined" };
+
 interface Prefs {
   theme: "light" | "dark";
   showGrid: boolean;
+  gridStyle: GridStyle;
   snapToObjects: boolean;
   style: StyleProps;
   stickyColor: string;
@@ -131,6 +136,7 @@ const loadPrefs = (): Prefs => {
   const fallback: Prefs = {
     theme: window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     showGrid: false,
+    gridStyle: "grid",
     snapToObjects: true,
     style: DEFAULT_STYLE,
     stickyColor: STICKY_COLORS[0],
@@ -139,10 +145,11 @@ const loadPrefs = (): Prefs => {
     const raw = localStorage.getItem(PREFS_KEY);
     const saved: unknown = raw ? JSON.parse(raw) : null;
     if (!saved || typeof saved !== "object") return fallback;
-    const { theme, showGrid, snapToObjects, style, stickyColor } = saved as Record<string, unknown>;
+    const { theme, showGrid, gridStyle, snapToObjects, style, stickyColor } = saved as Record<string, unknown>;
     return {
       theme: theme === "dark" || theme === "light" ? theme : fallback.theme,
       showGrid: typeof showGrid === "boolean" ? showGrid : fallback.showGrid,
+      gridStyle: GRID_STYLES.includes(gridStyle as GridStyle) ? (gridStyle as GridStyle) : fallback.gridStyle,
       snapToObjects: typeof snapToObjects === "boolean" ? snapToObjects : fallback.snapToObjects,
       style: style && typeof style === "object" ? sanitizeStyle(style as Record<string, unknown>) : fallback.style,
       // reuse the style sanitizer's colour allow-list
@@ -209,6 +216,7 @@ export default function App() {
   const [viewport, setViewport] = useState<Viewport>({ scrollX: 0, scrollY: 0, zoom: 1 });
   const [theme, setTheme] = useState<Prefs["theme"]>(initialPrefs.theme);
   const [showGrid, setShowGrid] = useState(initialPrefs.showGrid);
+  const [gridStyle, setGridStyle] = useState(initialPrefs.gridStyle);
   const [snapToObjects, setSnapToObjects] = useState(initialPrefs.snapToObjects);
   const [snapLines, setSnapLines] = useState<SnapLine[]>([]);
   const [transparentExport, setTransparentExport] = useState(false);
@@ -223,6 +231,7 @@ export default function App() {
   const [isInteracting, setIsInteracting] = useState(false);
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
   const [toast, setToast] = useState<string | null>(null);
+  const [liveMessage, setLiveMessage] = useState("");
   const [bindTargetId, setBindTargetId] = useState<string | null>(null);
 
   const elementsRef = useRef(elements);
@@ -289,7 +298,20 @@ export default function App() {
     syncHistoryState();
   };
 
+  const setPaper = (g: GridStyle) => {
+    setGridStyle(g);
+    setShowGrid(true);
+  };
+
+  /** Says something to screen readers through the polite live region. */
+  const announce = (msg: string) => {
+    // clear first so repeating the same message is announced again
+    setLiveMessage("");
+    window.setTimeout(() => setLiveMessage(msg), 30);
+  };
+
   const showToast = (msg: string) => {
+    announce(msg);
     setToast(msg);
     window.setTimeout(() => setToast(null), 2000);
   };
@@ -309,11 +331,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, snapToObjects, style, stickyColor }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, gridStyle, snapToObjects, style, stickyColor }));
     } catch {
       /* ignore */
     }
-  }, [theme, showGrid, snapToObjects, style, stickyColor]);
+  }, [theme, showGrid, gridStyle, snapToObjects, style, stickyColor]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -365,13 +387,14 @@ export default function App() {
         editingId,
         erasingIds,
         showGrid,
+        gridStyle,
         hideHandles: isInteracting && interaction.current.kind === "create",
         bindTargetId,
         snapLines,
       }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [elements, selectedIds, viewport, marquee, editingId, erasingIds, showGrid, size, fontsReady, isInteracting, bindTargetId, snapLines]);
+  }, [elements, selectedIds, viewport, marquee, editingId, erasingIds, showGrid, gridStyle, size, fontsReady, isInteracting, bindTargetId, snapLines]);
 
   // ---------- viewport ----------
 
@@ -1048,7 +1071,41 @@ export default function App() {
         bestDist = dist;
       }
     }
-    if (best) setSelected(new Set([best.id]));
+    if (best) {
+      setSelected(new Set([best.id]));
+      announce(describeElement(best, byId));
+    }
+  };
+
+  /**
+   * Tab / Shift+Tab on the canvas: select the next or previous element (groups as one),
+   * scroll it into view and announce it. Returns false past either end, so focus can
+   * leave the canvas instead of being trapped.
+   */
+  const focusStep = (dir: 1 | -1): boolean => {
+    const els = elementsRef.current;
+    const stops = navigationStops(els);
+    if (!stops.length) return false;
+    const sel = selectedRef.current;
+    let current = -1;
+    if (sel.size) current = stops.findIndex((st) => st.ids.some((id) => sel.has(id)));
+    const next = current === -1 ? (dir === 1 ? 0 : stops.length - 1) : current + dir;
+    if (next < 0 || next >= stops.length) {
+      setSelected(new Set());
+      return false;
+    }
+    const stop = stops[next];
+    setTool("select");
+    setSelected(new Set(stop.ids));
+    const b = getCommonBounds(els.filter((e) => stop.ids.includes(e.id))) ?? getElementBounds(stop.lead);
+    const vp = viewportRef.current;
+    const [sx1, sy1] = sceneToScreen(b.x1, b.y1, vp);
+    const [sx2, sy2] = sceneToScreen(b.x2, b.y2, vp);
+    if (sx1 < 0 || sy1 < 0 || sx2 > size.w || sy2 > size.h) {
+      setViewport({ zoom: vp.zoom, scrollX: size.w / 2 / vp.zoom - (b.x1 + b.x2) / 2, scrollY: size.h / 2 / vp.zoom - (b.y1 + b.y2) / 2 });
+    }
+    announce(describeStop(stop, next, stops.length, new Map(els.map((e) => [e.id, e]))));
+    return true;
   };
 
   const duplicateSelected = () => {
@@ -1304,7 +1361,7 @@ export default function App() {
   // ---------- keyboard & clipboard ----------
 
   const editText = (el: SceneElement) => startTextEditing(el, false);
-  const actions = { openPalette, undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, arrangeGrid, toggleSnap, copyAsPng };
+  const actions = { openPalette, undo, redo, deleteSelected, duplicateSelected, copySelected, pasteElements, pasteText, nudge, selectTool, reorder, zoomToFit, zoomAt, editText, quickAdd, navigateFlow, flowSource, groupSelected, ungroupSelected, align, distribute, arrangeGrid, toggleSnap, copyAsPng, focusStep };
   const latest = useRef(actions);
   latest.current = actions;
 
@@ -1318,6 +1375,16 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 
+      if (key === "tab" && !mod && !e.altKey) {
+        // only while the canvas (or nothing) has focus, so Tab still moves through the UI
+        const active = document.activeElement;
+        if (active !== canvasRef.current && active !== document.body) return;
+        if (a.focusStep(e.shiftKey ? -1 : 1)) {
+          e.preventDefault();
+          canvasRef.current?.focus();
+        }
+        return;
+      }
       if (key === " " && !spaceDown.current) {
         spaceDown.current = true;
         setCursor("grab");
@@ -1337,6 +1404,7 @@ export default function App() {
         else if (e.code === "BracketRight") { e.preventDefault(); a.reorder(e.shiftKey ? "front" : "forward"); }
         else if (e.code === "BracketLeft") { e.preventDefault(); a.reorder(e.shiftKey ? "back" : "backward"); }
         else if (key === "k") { e.preventDefault(); a.openPalette("commands"); }
+        else if (e.code === "Quote") { e.preventDefault(); setShowGrid((v) => !v); }
         else if (key === "f") { e.preventDefault(); a.openPalette("find"); }
         else if (key === "g") { e.preventDefault(); if (e.shiftKey) a.ungroupSelected(); else a.groupSelected(); }
         else if (e.shiftKey && ALIGN_KEYS[key]) { e.preventDefault(); a.align(ALIGN_KEYS[key]); }
@@ -1485,7 +1553,14 @@ export default function App() {
     { id: "fit", section: "View", label: "Zoom to fit", shortcut: "Shift 1", run: zoomToFit },
     { id: "zoom-reset", section: "View", label: "Reset zoom to 100%", shortcut: `${MOD} 0`, run: () => zoomAt([size.w / 2, size.h / 2], 1) },
     { id: "theme", section: "View", label: theme === "dark" ? "Light mode" : "Dark mode", keywords: "theme", run: () => setTheme(theme === "dark" ? "light" : "dark") },
-    { id: "grid", section: "View", label: showGrid ? "Hide grid" : "Show grid", run: () => setShowGrid((v) => !v) },
+    { id: "grid", section: "View", label: showGrid ? "Hide background grid" : "Show background grid", shortcut: `${MOD} '`, keywords: "paper", run: () => setShowGrid((v) => !v) },
+    ...GRID_STYLES.map((g) => ({
+      id: `paper-${g}`,
+      section: "View",
+      label: `Paper: ${PAPER_LABELS[g].toLowerCase()}`,
+      keywords: "grid background notebook",
+      run: () => setPaper(g),
+    })),
     { id: "snap", section: "View", label: snapToObjects ? "Turn off snapping" : "Turn on snapping", shortcut: "Alt S", keywords: "magnet guides", run: toggleSnap },
     { id: "help", section: "View", label: "Help & keyboard shortcuts", shortcut: "?", run: () => setHelpOpen(true) },
     { id: "open", section: "File", label: "Open file…", keywords: "load import", run: () => fileInputRef.current?.click() },
@@ -1508,6 +1583,11 @@ export default function App() {
         ref={canvasRef}
         className="scene"
         style={{ cursor }}
+        tabIndex={0}
+        role="application"
+        aria-roledescription="whiteboard"
+        aria-label={`Drawing canvas, ${elements.length} ${elements.length === 1 ? "element" : "elements"}`}
+        aria-describedby="canvas-help"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -1557,7 +1637,7 @@ export default function App() {
 
       {/* top-left menu */}
       <div className="top-left">
-        <button className="island icon-btn" title="Menu" aria-label="Menu" onClick={() => setMenuOpen((v) => !v)}>
+        <button className="island icon-btn" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
           {Icons.menu}
         </button>
         {menuOpen && (
@@ -1578,9 +1658,17 @@ export default function App() {
             <button role="menuitem" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
               {theme === "dark" ? Icons.sun : Icons.moon} {theme === "dark" ? "Light mode" : "Dark mode"}
             </button>
-            <button role="menuitem" onClick={() => setShowGrid((v) => !v)}>
-              {Icons.grid} {showGrid ? "Hide grid" : "Show grid"}
-            </button>
+            <div className="menu-paper" role="group" aria-label="Paper background">
+              <span>{Icons.grid} Paper</span>
+              <div className="menu-paper-options">
+                <button aria-pressed={!showGrid} className={!showGrid ? "active" : ""} onClick={() => setShowGrid(false)}>Plain</button>
+                {GRID_STYLES.map((g) => (
+                  <button key={g} aria-pressed={showGrid && gridStyle === g} className={showGrid && gridStyle === g ? "active" : ""} onClick={() => setPaper(g)}>
+                    {PAPER_LABELS[g]}
+                  </button>
+                ))}
+              </div>
+            </div>
             <button role="menuitem" aria-pressed={snapToObjects} onClick={() => { toggleSnap(); setMenuOpen(false); }}>
               {Icons.magnet} {snapToObjects ? "Turn off snapping" : "Turn on snapping"}
             </button>
@@ -1617,6 +1705,7 @@ export default function App() {
           <button
             className={`icon-btn lock ${toolLocked ? "active" : ""}`}
             title={`Keep selected tool active after drawing — Q`}
+            aria-label="Keep selected tool active after drawing"
             aria-pressed={toolLocked}
             onClick={() => setToolLocked((v) => !v)}
           >
@@ -1666,15 +1755,15 @@ export default function App() {
       {/* bottom-left: zoom + history */}
       <div className="bottom-left">
         <div className="island group">
-          <button className="icon-btn" title="Zoom out — Ctrl −" onClick={() => zoomAt([size.w / 2, size.h / 2], viewport.zoom / 1.2)}>−</button>
-          <button className="zoom-label" title="Reset zoom — Ctrl 0 · Shift+1 to fit" onClick={() => zoomAt([size.w / 2, size.h / 2], 1)}>
+          <button className="icon-btn" title="Zoom out — Ctrl −" aria-label="Zoom out" onClick={() => zoomAt([size.w / 2, size.h / 2], viewport.zoom / 1.2)}>−</button>
+          <button className="zoom-label" title="Reset zoom — Ctrl 0 · Shift+1 to fit" aria-label={`Zoom ${Math.round(viewport.zoom * 100)}%, reset to 100%`} onClick={() => zoomAt([size.w / 2, size.h / 2], 1)}>
             {Math.round(viewport.zoom * 100)}%
           </button>
-          <button className="icon-btn" title="Zoom in — Ctrl +" onClick={() => zoomAt([size.w / 2, size.h / 2], viewport.zoom * 1.2)}>+</button>
+          <button className="icon-btn" title="Zoom in — Ctrl +" aria-label="Zoom in" onClick={() => zoomAt([size.w / 2, size.h / 2], viewport.zoom * 1.2)}>+</button>
         </div>
         <div className="island group">
-          <button className="icon-btn" title="Undo — Ctrl Z" disabled={!historyState.canUndo} onClick={undo}>{Icons.undo}</button>
-          <button className="icon-btn" title="Redo — Ctrl Shift Z" disabled={!historyState.canRedo} onClick={redo}>{Icons.redo}</button>
+          <button className="icon-btn" title="Undo — Ctrl Z" aria-label="Undo" disabled={!historyState.canUndo} onClick={undo}>{Icons.undo}</button>
+          <button className="icon-btn" title="Redo — Ctrl Shift Z" aria-label="Redo" disabled={!historyState.canRedo} onClick={redo}>{Icons.redo}</button>
         </div>
       </div>
 
@@ -1722,7 +1811,12 @@ export default function App() {
           onClose={() => setPaletteMode(null)}
         />
       )}
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && <div className="toast" aria-hidden="true">{toast}</div>}
+      <p id="canvas-help" className="sr-only">
+        Press Tab and Shift Tab to move between elements, arrow keys to move the selection, Enter to edit its text,
+        Delete to remove it and Escape to clear it. Press question mark for all shortcuts.
+      </p>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{liveMessage}</div>
     </div>
   );
 }

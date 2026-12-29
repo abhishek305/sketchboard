@@ -1,7 +1,7 @@
 import rough from "roughjs";
 import type { Drawable, Options } from "roughjs/bin/core";
 import type { RoughGenerator } from "roughjs/bin/generator";
-import type { Bounds, Point, SceneElement, Viewport } from "./types";
+import type { Bounds, GridStyle, Point, SceneElement, Viewport } from "./types";
 import { LINE_HEIGHT } from "./types";
 import { outerGroup } from "./groups";
 import {
@@ -192,19 +192,39 @@ export const drawElement = (
   ctx.restore();
 };
 
-const drawGrid = (ctx: CanvasRenderingContext2D, vp: Viewport, w: number, h: number) => {
-  const size = 20;
+const drawGrid = (ctx: CanvasRenderingContext2D, vp: Viewport, w: number, h: number, style: GridStyle) => {
+  // zoomed far out, a 20px grid turns into noise: draw every fifth line only
+  const size = 20 * vp.zoom < 8 ? 100 : 20;
   const x0 = -vp.scrollX, y0 = -vp.scrollY;
   const x1 = x0 + w / vp.zoom, y1 = y0 + h / vp.zoom;
+  const isMajor = (v: number) => Math.round(v / size) % 5 === 0 && size !== 100;
   ctx.save();
-  ctx.lineWidth = 1 / vp.zoom;
-  for (let x = Math.floor(x0 / size) * size; x < x1; x += size) {
-    ctx.strokeStyle = Math.round(x / size) % 5 === 0 ? "#dcdcdc" : "#efefef";
-    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-  }
-  for (let y = Math.floor(y0 / size) * size; y < y1; y += size) {
-    ctx.strokeStyle = Math.round(y / size) % 5 === 0 ? "#dcdcdc" : "#efefef";
-    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+  if (style === "dots") {
+    // one path per dot size keeps tens of thousands of dots cheap
+    const r = Math.max(1.2 / vp.zoom, 0.6);
+    const small = new Path2D(), big = new Path2D();
+    for (let x = Math.floor(x0 / size) * size; x < x1; x += size) {
+      for (let y = Math.floor(y0 / size) * size; y < y1; y += size) {
+        if (isMajor(x) && isMajor(y)) big.rect(x - r * 1.6, y - r * 1.6, r * 3.2, r * 3.2);
+        else small.rect(x - r, y - r, r * 2, r * 2);
+      }
+    }
+    ctx.fillStyle = "#cfcfcf";
+    ctx.fill(small);
+    ctx.fillStyle = "#b0b0b0";
+    ctx.fill(big);
+  } else {
+    ctx.lineWidth = 1 / vp.zoom;
+    if (style === "grid") {
+      for (let x = Math.floor(x0 / size) * size; x < x1; x += size) {
+        ctx.strokeStyle = isMajor(x) ? "#dcdcdc" : "#efefef";
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+      }
+    }
+    for (let y = Math.floor(y0 / size) * size; y < y1; y += size) {
+      ctx.strokeStyle = style === "lined" ? "#d6e4f0" : isMajor(y) ? "#dcdcdc" : "#efefef";
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    }
   }
   ctx.restore();
 };
@@ -220,6 +240,7 @@ export interface RenderState {
   editingId: string | null;
   erasingIds: Set<string>;
   showGrid: boolean;
+  gridStyle?: GridStyle;
   hideHandles: boolean;
   /** Shape highlighted because an arrow end will attach to it. */
   bindTargetId: string | null;
@@ -239,7 +260,7 @@ export const renderScene = (canvas: HTMLCanvasElement, state: RenderState) => {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(dpr * vp.zoom, 0, 0, dpr * vp.zoom, dpr * vp.zoom * vp.scrollX, dpr * vp.zoom * vp.scrollY);
 
-  if (state.showGrid) drawGrid(ctx, vp, w, h);
+  if (state.showGrid) drawGrid(ctx, vp, w, h, state.gridStyle ?? "grid");
 
   const rc = rough.canvas(canvas);
   const viewBounds: Bounds = { x1: -vp.scrollX, y1: -vp.scrollY, x2: -vp.scrollX + w / vp.zoom, y2: -vp.scrollY + h / vp.zoom };

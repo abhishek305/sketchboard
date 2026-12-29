@@ -38,6 +38,7 @@ const Swatches = ({
     <label className="swatch custom" title="Custom color">
       <input
         type="color"
+        aria-label="Custom color"
         value={value === "transparent" ? "#ffffff" : value}
         onChange={(e) => onPick(e.target.value)}
       />
@@ -61,6 +62,7 @@ function Choice<T extends string | number>({
           key={String(o.value)}
           className={`choice ${value === o.value ? "active" : ""}`}
           title={o.title}
+          aria-label={o.title}
           aria-pressed={value === o.value}
           onClick={() => onPick(o.value)}
         >
@@ -298,10 +300,10 @@ export function PropertiesPanel({
       {hasSelection && (
         <>
           <Section title="Layers">
-            <button className="choice" title="Send to back — Ctrl Shift [" onClick={() => onReorder("back")}>{Icons.toBack}</button>
-            <button className="choice" title="Send backward — Ctrl [" onClick={() => onReorder("backward")}>{Icons.backward}</button>
-            <button className="choice" title="Bring forward — Ctrl ]" onClick={() => onReorder("forward")}>{Icons.forward}</button>
-            <button className="choice" title="Bring to front — Ctrl Shift ]" onClick={() => onReorder("front")}>{Icons.toFront}</button>
+            <button className="choice" title="Send to back — Ctrl Shift [" aria-label="Send to back" onClick={() => onReorder("back")}>{Icons.toBack}</button>
+            <button className="choice" title="Send backward — Ctrl [" aria-label="Send backward" onClick={() => onReorder("backward")}>{Icons.backward}</button>
+            <button className="choice" title="Bring forward — Ctrl ]" aria-label="Bring forward" onClick={() => onReorder("forward")}>{Icons.forward}</button>
+            <button className="choice" title="Bring to front — Ctrl Shift ]" aria-label="Bring to front" onClick={() => onReorder("front")}>{Icons.toFront}</button>
           </Section>
           {unitCount >= 2 && (
             <Section title="Align">
@@ -322,14 +324,14 @@ export function PropertiesPanel({
             </Section>
           )}
           <Section title="Actions">
-            <button className="choice" title="Duplicate — Ctrl D" onClick={onDuplicate}>{Icons.copy}</button>
+            <button className="choice" title="Duplicate — Ctrl D" aria-label="Duplicate" onClick={onDuplicate}>{Icons.copy}</button>
             {unitCount >= 2 && (
               <button className="choice" title={`Group — ${MOD} G`} aria-label="Group" onClick={onGroup}>{groupIcon}</button>
             )}
             {canUngroup && (
               <button className="choice" title={`Ungroup — ${MOD} Shift G`} aria-label="Ungroup" onClick={onUngroup}>{ungroupIcon}</button>
             )}
-            <button className="choice danger" title="Delete — Delete" onClick={onDelete}>{Icons.trash}</button>
+            <button className="choice danger" title="Delete — Delete" aria-label="Delete" onClick={onDelete}>{Icons.trash}</button>
           </Section>
         </>
       )}

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { REPO_URL } from "./config";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -56,14 +57,32 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Zoom", [`${MOD} + scroll`, `${MOD} +`, `${MOD} −`]],
       ["Reset zoom", [`${MOD} 0`]],
       ["Zoom to fit", ["Shift 1"]],
+      ["Paper: grid, dots or lined", ["Menu", `${MOD} K`, "“paper”"]],
+      ["Show or hide the background", [`${MOD} '`]],
       ["Command palette (every action)", [`${MOD} K`]],
       ["Find text on the canvas", [`${MOD} F`]],
       ["This dialog", ["?"]],
     ],
   },
+  {
+    title: "Keyboard and screen readers",
+    rows: [
+      ["Select next / previous element", ["Tab", "Shift Tab"]],
+      ["Leave the canvas", ["Tab past the last element"]],
+      ["Edit the selected element's text", ["Enter"]],
+      ["Clear selection", ["Esc"]],
+    ],
+  },
 ];
 
 export function HelpDialog({ onClose }: { onClose: () => void }) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // move focus into the dialog, and give it back to whatever had it on close
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => previous?.focus?.();
+  }, []);
   return (
     <div className="backdrop" onPointerDown={onClose}>
       <div
@@ -75,7 +94,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
       >
         <header>
           <h2 id="help-title">Keyboard shortcuts</h2>
-          <button className="icon-btn" aria-label="Close" onClick={onClose}>✕</button>
+          <button ref={closeRef} className="icon-btn" aria-label="Close" onClick={onClose}>✕</button>
         </header>
         <div className="help-grid">
           {GROUPS.map((g) => (

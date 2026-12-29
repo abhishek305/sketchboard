@@ -14,6 +14,9 @@ export type FillStyle = "hachure" | "cross-hatch" | "solid";
 export type StrokeStyle = "solid" | "dashed" | "dotted";
 export type ArrowType = "straight" | "elbow" | "curved";
 export type FontFamily = "hand" | "normal" | "code";
+/** Canvas background pattern shown when the grid is on. */
+export type GridStyle = "grid" | "dots" | "lined";
+export const GRID_STYLES: GridStyle[] = ["grid", "dots", "lined"];
 
 export type Point = [number, number];
 
