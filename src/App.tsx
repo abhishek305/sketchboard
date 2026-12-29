@@ -9,6 +9,7 @@ import type {
   Tool,
   Viewport,
 } from "./types";
+import { Minimap } from "./Minimap";
 import { describeElement, describeStop, navigationStops } from "./a11y";
 import { DEFAULT_STYLE, GRID_STYLES, LINE_HEIGHT } from "./types";
 import type { GridStyle } from "./types";
@@ -118,6 +119,7 @@ interface Prefs {
   theme: "light" | "dark";
   showGrid: boolean;
   gridStyle: GridStyle;
+  showMinimap: boolean;
   snapToObjects: boolean;
   style: StyleProps;
   stickyColor: string;
@@ -137,6 +139,7 @@ const loadPrefs = (): Prefs => {
     theme: window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     showGrid: false,
     gridStyle: "grid",
+    showMinimap: false,
     snapToObjects: true,
     style: DEFAULT_STYLE,
     stickyColor: STICKY_COLORS[0],
@@ -145,10 +148,11 @@ const loadPrefs = (): Prefs => {
     const raw = localStorage.getItem(PREFS_KEY);
     const saved: unknown = raw ? JSON.parse(raw) : null;
     if (!saved || typeof saved !== "object") return fallback;
-    const { theme, showGrid, gridStyle, snapToObjects, style, stickyColor } = saved as Record<string, unknown>;
+    const { theme, showGrid, gridStyle, showMinimap, snapToObjects, style, stickyColor } = saved as Record<string, unknown>;
     return {
       theme: theme === "dark" || theme === "light" ? theme : fallback.theme,
       showGrid: typeof showGrid === "boolean" ? showGrid : fallback.showGrid,
+      showMinimap: typeof showMinimap === "boolean" ? showMinimap : fallback.showMinimap,
       gridStyle: GRID_STYLES.includes(gridStyle as GridStyle) ? (gridStyle as GridStyle) : fallback.gridStyle,
       snapToObjects: typeof snapToObjects === "boolean" ? snapToObjects : fallback.snapToObjects,
       style: style && typeof style === "object" ? sanitizeStyle(style as Record<string, unknown>) : fallback.style,
@@ -217,6 +221,7 @@ export default function App() {
   const [theme, setTheme] = useState<Prefs["theme"]>(initialPrefs.theme);
   const [showGrid, setShowGrid] = useState(initialPrefs.showGrid);
   const [gridStyle, setGridStyle] = useState(initialPrefs.gridStyle);
+  const [showMinimap, setShowMinimap] = useState(initialPrefs.showMinimap);
   const [snapToObjects, setSnapToObjects] = useState(initialPrefs.snapToObjects);
   const [snapLines, setSnapLines] = useState<SnapLine[]>([]);
   const [transparentExport, setTransparentExport] = useState(false);
@@ -331,11 +336,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, gridStyle, snapToObjects, style, stickyColor }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, showGrid, gridStyle, showMinimap, snapToObjects, style, stickyColor }));
     } catch {
       /* ignore */
     }
-  }, [theme, showGrid, gridStyle, snapToObjects, style, stickyColor]);
+  }, [theme, showGrid, gridStyle, showMinimap, snapToObjects, style, stickyColor]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1417,6 +1422,7 @@ export default function App() {
         if (e.code === "KeyV") { e.preventDefault(); a.distribute("vertical"); return; }
         if (e.code === "KeyA") { e.preventDefault(); a.arrangeGrid(); return; }
         if (e.code === "KeyS") { e.preventDefault(); a.toggleSnap(); return; }
+        if (e.code === "KeyM") { e.preventDefault(); setShowMinimap((v) => !v); return; }
         if (e.code === "KeyC" && e.shiftKey) { e.preventDefault(); a.copyAsPng(); return; }
         if (DIRECTION_KEYS[key] && a.flowSource()) { e.preventDefault(); a.navigateFlow(DIRECTION_KEYS[key]); }
         return;
@@ -1561,6 +1567,7 @@ export default function App() {
       keywords: "grid background notebook",
       run: () => setPaper(g),
     })),
+    { id: "minimap", section: "View", label: showMinimap ? "Hide minimap" : "Show minimap", shortcut: "Alt M", keywords: "overview navigator map", run: () => setShowMinimap((v) => !v) },
     { id: "snap", section: "View", label: snapToObjects ? "Turn off snapping" : "Turn on snapping", shortcut: "Alt S", keywords: "magnet guides", run: toggleSnap },
     { id: "help", section: "View", label: "Help & keyboard shortcuts", shortcut: "?", run: () => setHelpOpen(true) },
     { id: "open", section: "File", label: "Open file…", keywords: "load import", run: () => fileInputRef.current?.click() },
@@ -1669,6 +1676,9 @@ export default function App() {
                 ))}
               </div>
             </div>
+            <button role="menuitem" aria-pressed={showMinimap} onClick={() => { setShowMinimap((v) => !v); setMenuOpen(false); }}>
+              {Icons.map} {showMinimap ? "Hide minimap" : "Show minimap"} <kbd className="menu-kbd">Alt M</kbd>
+            </button>
             <button role="menuitem" aria-pressed={snapToObjects} onClick={() => { toggleSnap(); setMenuOpen(false); }}>
               {Icons.magnet} {snapToObjects ? "Turn off snapping" : "Turn on snapping"}
             </button>
@@ -1766,6 +1776,15 @@ export default function App() {
           <button className="icon-btn" title="Redo — Ctrl Shift Z" aria-label="Redo" disabled={!historyState.canRedo} onClick={redo}>{Icons.redo}</button>
         </div>
       </div>
+
+      {showMinimap && (
+        <Minimap
+          elements={elements}
+          viewport={viewport}
+          size={size}
+          onNavigate={(x, y) => setViewport((vp) => ({ zoom: vp.zoom, scrollX: size.w / 2 / vp.zoom - x, scrollY: size.h / 2 / vp.zoom - y }))}
+        />
+      )}
 
       <div className="bottom-right">
         <button className="island icon-btn" title="Help — ?" aria-label="Help" onClick={() => setHelpOpen(true)}>

@@ -128,3 +128,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, .swatch:focus-within
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+.minimap { position: absolute; right: 16px; bottom: 68px; z-index: 2; padding: 0; overflow: hidden; line-height: 0; }
+.minimap canvas { display: block; cursor: pointer; touch-action: none; }
+.theme-dark .minimap canvas { filter: invert(93%) hue-rotate(180deg); }
+@media (max-width: 640px) { .minimap { display: none; } }

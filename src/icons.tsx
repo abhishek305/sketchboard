@@ -165,6 +165,11 @@ export const Icons = {
       <path d="M6 4v7a6 6 0 0012 0V4h-4v7a2 2 0 01-4 0V4zM6 8h4M14 8h4" />
     </Svg>
   ),
+  map: (
+    <Svg>
+      <path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" />
+    </Svg>
+  ),
   clipboard: (
     <Svg>
       <rect x="6" y="4" width="12" height="17" rx="2" />

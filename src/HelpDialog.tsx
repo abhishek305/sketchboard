@@ -57,6 +57,7 @@ const GROUPS: { title: string; rows: [string, string[]][] }[] = [
       ["Zoom", [`${MOD} + scroll`, `${MOD} +`, `${MOD} −`]],
       ["Reset zoom", [`${MOD} 0`]],
       ["Zoom to fit", ["Shift 1"]],
+      ["Show or hide the minimap", ["Alt M"]],
       ["Paper: grid, dots or lined", ["Menu", `${MOD} K`, "“paper”"]],
       ["Show or hide the background", [`${MOD} '`]],
       ["Command palette (every action)", [`${MOD} K`]],

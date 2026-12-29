@@ -16,7 +16,7 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 - **Grouping & alignment:** `Ctrl/⌘ + G` groups a selection so it moves, resizes and copies as one (`Ctrl/⌘ + Shift + G` ungroups); align left, centre, right, top, middle or bottom and distribute evenly from the style panel or the keyboard
 - **Snapping & smart guides:** shapes snap to the edges and centres of nearby shapes while you move, resize or draw them, with orange guides showing what lines up; arrow and line ends snap too. With the grid on, things also snap to the grid. Hold `Ctrl/⌘` to place freely, or toggle snapping with `Alt + S`
 - **Editing:** select, marquee multi-select, move, resize from 8 handles (Shift keeps proportions), Alt+drag to duplicate, layer ordering, copy / cut / paste, undo / redo
-- **Canvas:** infinite pan & zoom (scroll, Ctrl/⌘ + scroll, Space + drag), zoom-to-fit, and a choice of paper: plain, square grid, dot grid or lined (**Menu → Paper**, toggle with `Ctrl/⌘ + '`)
+- **Canvas:** infinite pan & zoom (scroll, Ctrl/⌘ + scroll, Space + drag), zoom-to-fit, an optional minimap (`Alt + M`) that shows the whole board and jumps the view wherever you click or drag, and a choice of paper: plain, square grid, dot grid or lined (**Menu → Paper**, toggle with `Ctrl/⌘ + '`)
 - **Keyboard and screen-reader friendly:** `Tab` / `Shift + Tab` on the canvas steps through elements in reading order (an attached arrow comes right after the shape it starts from), and each one is announced, e.g. *Arrow from “Start” to “End”, 2 of 3*. Every button has an accessible name, focus rings show where you are, notifications are read out, and animations respect reduced-motion settings
 - **Files:** autosave to localStorage, save/open `.sketchboard.json`, export PNG or SVG (whole scene or selection, optionally with a transparent background), and copy as PNG straight to the clipboard (`Shift + Alt + C`) for pasting into docs and slides. Opened files and pasted data are validated, and anything unreadable is skipped rather than breaking the board
 - **Dark mode** and keyboard shortcuts for everything (press `?` in the app)
@@ -30,7 +30,7 @@ An open-source, hand-drawn style virtual whiteboard. Sketch diagrams, wireframes
 5. **Connect shapes**: draw an arrow (`A`) from one shape to another. Both ends attach and stay attached when you move things around. Select an arrow and drag either end to re-attach it. To build a flowchart fast, select a shape and click a **+** next to it (or press `Ctrl/⌘` + an arrow key): you get a connected shape, ready for its label.
 6. **Tidy up**: select a few things and press `Ctrl/⌘` + `G` to group them. With two or more selected, use the **Align** buttons in the left panel (or `Ctrl/⌘` + `Shift` + an arrow key) to line them up, and with three or more, distribute them evenly (`Alt` + `H` / `Alt` + `V`). `Alt` + `A` lays the selection out in a neat grid, which is handy after a brainstorm with sticky notes.
 7. **Line things up**: while you drag, shapes snap to the edges and centres of their neighbours and orange guides appear. Hold `Ctrl/⌘` to drop something exactly where the pointer is, or press `Alt` + `S` (or **Menu → Turn off snapping**) to switch it off. Pick a paper with a grid (**Menu → Paper**: grid, dots or lined) to snap to it as well.
-8. **Move around**: scroll to pan, `Ctrl/⌘` + scroll to zoom, `Space` + drag to pan, `Shift` + `1` to fit everything on screen.
+8. **Move around**: scroll to pan, `Ctrl/⌘` + scroll to zoom, `Space` + drag to pan, `Shift` + `1` to fit everything on screen. On a big board, press `Alt` + `M` for a minimap and click or drag in it to jump around.
 9. **Keep your work**: everything autosaves in your browser. Use **Menu → Save to file** to download a `.sketchboard.json` you can reopen later with **Menu → Open**, or **Export PNG** / **Export SVG** for an image. **Copy as PNG** (`Shift` + `Alt` + `C`) puts the selection, or the whole drawing, on the clipboard.
 
 Can't remember where something is? Press `Ctrl/⌘` + `K` and type what you want, or `Ctrl/⌘` + `F` to find text on the board. Press `?` in the app for the full shortcut list.
@@ -75,6 +75,7 @@ Sketchboard is a static site, so any static host works. On Vercel, import the re
 | `src/CommandPalette.tsx` | Command palette and find-on-canvas |
 | `src/groups.ts` | Grouping, alignment and distribution |
 | `src/snapping.ts` | Object and grid snapping, smart guides |
+| `src/Minimap.tsx` | Overview of the whole board for navigation |
 | `src/a11y.ts` | Keyboard navigation order and screen-reader descriptions |
 | `src/sanitize.ts` | Validation and migration of loaded, opened and pasted scenes |
 | `src/types.ts` | Element and style types |
@@ -83,7 +84,7 @@ Sketchboard is a static site, so any static host works. On Vercel, import the re
 
 Contributions of all sizes are welcome: bug reports, docs fixes, new tools, performance work. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, then pick an issue labelled `good first issue` or open one to discuss your idea.
 
-**Roadmap:** see [MAINTENANCE.md](MAINTENANCE.md). Up next: mind map mode, a minimap, tables from pasted data, a wireframe kit, templates and text-to-diagram, so sketching and structured diagrams live in one app.
+**Roadmap:** see [MAINTENANCE.md](MAINTENANCE.md). Up next: mind map mode, tables from pasted data, a wireframe kit, templates and text-to-diagram, so sketching and structured diagrams live in one app.
 
 ## License
 
